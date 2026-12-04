@@ -1,0 +1,50 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Local dependencies and build output
+node_modules/
+/dist/
+/dist-ssr/
+/build-output/
+*.local
+
+# Local documentation, Playwright suite, and maintenance scripts
+/docs/
+/e2e/
+/script/
+/AGENTS.md
+/src/assets/timeweave-macos-icon.png
+/src/assets/timeweave-mascot-a2.png
+/src/assets/timeweave-mascot-a2-128.png
+/src/assets/timeweave-woven-w.svg
+
+# Generated Playwright reports
+/test-results/
+/playwright-report/
+
+# Editor directories and files
+/.vscode/
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local agent runtime metadata
+/.codex/
+/.superpowers/
+
+# TypeScript incremental build cache
+tsconfig.tsbuildinfo
+tsconfig.node.tsbuildinfo
+
+# Local design-tool cache
+/.impeccable/

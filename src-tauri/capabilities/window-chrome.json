@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "window-chrome",
+  "description": "Allow dragging the main window from the integrated toolbar.",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

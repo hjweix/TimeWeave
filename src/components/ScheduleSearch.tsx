@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Search, X } from "lucide-react";
+import { api } from "../api";
+import { qk } from "../hooks/useData";
+import type { Task, TimeBlock } from "../types";
+import { formatClock } from "../lib/time";
+import { Dialog, DialogTitle, DialogDescription } from "./ui/Dialog";
+import { Button } from "./ui/Button";
+
+type Result = Pick<TimeBlock, "id" | "taskTitle" | "startAt" | "endAt" | "status">;
+export function ScheduleSearch({ open, onOpenChange, onSelect, onSelectTask }: { open: boolean; onOpenChange: (open: boolean) => void; onSelect: (result: Result) => Promise<void>; onSelectTask: (id: string) => Promise<void> }) {
+  const [scope, setScope] = useState<"tasks" | "schedule">("tasks");
+  const [input, setInput] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(0);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => { const timer = window.setTimeout(() => { setKeyword(input.trim()); setPage(0); }, 250); return () => clearTimeout(timer); }, [input]);
+  const schedule = useQuery({ queryKey: ["schedule-search", keyword, page], queryFn: () => api.searchSchedule(keyword, page * 50), enabled: open && !!keyword && scope === "schedule", retry: false, staleTime: 0 });
+  const tasks = useQuery({
+    queryKey: [...qk.tasks, "all"],
+    queryFn: () => api.listTasks(),
+    enabled: open && !!keyword && scope === "tasks",
+    retry: false,
+    staleTime: 0,
+  });
+  const query = scope === "tasks" ? tasks : schedule;
+  const matches: (Task | Result)[] = scope === "tasks"
+    ? (tasks.data ?? []).filter((task) => task.title.toLowerCase().includes(keyword.toLowerCase())).slice(page * 50, page * 50 + 51)
+    : schedule.data ?? [];
+  const target = scope === "tasks" ? "任务" : "日程";
+
+  async function select(item: Task | Result) {
+    setPending(true);
+    setError("");
+    try {
+      if ("title" in item) await onSelectTask(item.id);
+      else await onSelect(item);
+      onOpenChange(false);
+    } catch {
+      setError(`${target}已变更或暂时无法读取，请刷新搜索结果后重试。`);
+      void query.refetch();
+    } finally {
+      setPending(false);
+    }
+  }
+  return <Dialog open={open} onOpenChange={onOpenChange} className="h-[min(520px,calc(100dvh-72px))] w-[min(560px,calc(100vw-32px))]">
+    <header className="flex items-center justify-between border-b border-line px-5 py-4"><div><DialogTitle className="text-base font-semibold">搜索</DialogTitle><DialogDescription className="mt-1 text-xs text-ink-muted">{scope === "tasks" ? "搜索所有任务的标题" : "搜索日程标题、任务内容和标签"}</DialogDescription></div><Button variant="ghost" size="iconSm" aria-label="关闭搜索" onClick={() => onOpenChange(false)}><X size={16} /></Button></header>
+    <div className="flex gap-2 px-5 pt-3" role="group" aria-label="搜索范围">
+      <Button size="xs" variant="ghost" aria-pressed={scope === "tasks"} disabled={pending} onClick={() => { setScope("tasks"); setPage(0); setError(""); }}>全部任务</Button>
+      <Button size="xs" variant="ghost" aria-pressed={scope === "schedule"} disabled={pending} onClick={() => { setScope("schedule"); setPage(0); setError(""); }}>日程</Button>
+    </div>
+    <div className="flex items-center gap-2 border-b border-line px-5 py-3"><Search size={18} className="text-ink-muted" /><input autoFocus aria-label="搜索关键词" value={input} onChange={(event) => setInput(event.target.value)} placeholder="输入关键词" className="h-9 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" /></div>
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3" aria-live="polite">
+      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
+      {!input.trim() ? <p className="py-8 text-center text-sm text-ink-muted">输入关键词搜索{target}</p> : input.trim() !== keyword || query.isFetching ? <p role="status" className="py-8 text-center text-sm text-ink-muted">正在搜索…</p> : query.isError ? <div role="alert" className="py-8 text-center text-sm text-danger">搜索失败 <button className="underline" onClick={() => void query.refetch()}>重试</button></div> : !matches.length ? <p className="py-8 text-center text-sm text-ink-muted">没有找到匹配的{target}</p> : <div className="space-y-1">{matches.slice(0, 50).map((item) => <button key={item.id} disabled={pending} onClick={() => void select(item)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"><span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{"title" in item ? item.title : item.taskTitle}</span>{"startAt" in item && <span className="mt-1 block text-xs tabular-nums text-ink-muted">{item.startAt.slice(0, 10)} · {formatClock(item.startAt)}–{formatClock(item.endAt)}</span>}</span><span className="shrink-0 text-xs text-ink-muted">{item.status === "completed" ? "已完成" : item.status === "cancelled" ? "已取消" : "unscheduled" in item && item.unscheduled ? "未安排" : "待完成"}</span></button>)}</div>}
+    </div>
+    {keyword && (page > 0 || matches.length > 50) && <footer className="flex items-center justify-between border-t border-line px-4 py-2"><Button variant="ghost" size="sm" disabled={page === 0 || query.isFetching} onClick={() => setPage((p) => p - 1)}>上一页</Button><span className="text-xs text-ink-muted">第 {page + 1} 页</span><Button variant="ghost" size="sm" disabled={matches.length <= 50 || query.isFetching} onClick={() => setPage((p) => p + 1)}>下一页</Button></footer>}
+  </Dialog>;
+}

@@ -1,0 +1,11 @@
+{
+  "format": "timeweave-tasks-v1",
+  "day": "2026-11-19",
+  "cases": [
+    {"kind":"ordinary","expected":{"initial":"pending","scheduled":"pending","completed":"completed","restored":"pending","removed":"pending","taskCount":1}},
+    {"kind":"split","expected":{"fragments":3,"tasks":2,"afterFirst":"pending","afterAll":"completed","completedInstances":1}},
+    {"kind":"repeat","expected":{"generated":3,"afterRefresh":3,"history":1,"remaining":1,"firstCompleted":true}},
+    {"kind":"undo","expected":{"afterDelete":0,"afterUndo":1,"twiceRejected":true,"conflictRejected":true}},
+    {"kind":"validation","expected":{"emptyRejected":true,"priorityRejected":true,"rangeRejected":true,"tasks":1,"fragments":0}}
+  ]
+}

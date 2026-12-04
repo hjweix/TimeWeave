@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (for example v0.1.0)"
+        required: true
+        default: "v0.1.0"
+        type: string
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the macOS app
+    runs-on: macos-14
+    env:
+      # The project is distributed without an Apple Developer certificate, so
+      # the bundle is signed with an ad-hoc identity ("-") and is not
+      # notarized. Keep this in sync with bundle.macOS.signingIdentity in
+      # src-tauri/tauri.conf.json.
+      APPLE_SIGNING_IDENTITY: "-"
+      # Gatekeeper must not block the ad-hoc build on the runner itself.
+      CI: "true"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache the Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ runner.os }}-universal
+
+      - name: Install the frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the app and publish the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          releaseName: TimeWeave ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          releaseBody: |
+            ## TimeWeave ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+
+            Local-first personal schedule planner for macOS (Apple Silicon and Intel).
+
+            ### Install
+
+            1. Download the `.dmg` below.
+            2. Open it and drag **TimeWeave** into `Applications`.
+            3. Launch **TimeWeave**.
+
+            The build is signed with an ad-hoc identity and is not notarized, so
+            macOS shows an "unverified developer" warning on the first launch.
+            Allow it once in
+            *System Settings → Privacy & Security → Open Anyway*, or run:
+
+            ```bash
+            xattr -d com.apple.quarantine /Applications/TimeWeave.app
+            ```
+          releaseDraft: false
+          prerelease: false
+          includeDrafts: false
+          includePrerelease: false
+          tauriScript: pnpm tauri
+          args: --target universal-apple-darwin

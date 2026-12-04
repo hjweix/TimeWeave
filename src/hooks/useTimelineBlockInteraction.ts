@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TimeBlock } from "../types";
+import { dateTimeFromMinutes, dateOfDateTime, durationMinutes, minutesOfDateTime } from "../lib/time";
+import {
+  canStartPointerDrag,
+  LAST_VALID_MINUTE,
+  PX_PER_MINUTE,
+  RESIZE_SNAP_MINUTES,
+  SNAP_MINUTES,
+} from "../lib/timeline";
+
+export interface TimelineBlockDragState {
+  kind: "move" | "resize";
+  blockId: string;
+  startMinutes: number;
+  endMinutes: number;
+  pointerStartY: number;
+  originalStart: number;
+  originalEnd: number;
+  targetDate: string;
+  hasMoved: boolean;
+  snappedEdge?: "start" | "end";
+}
+
+const EDGE_SNAP_MINUTES = 5;
+
+type MoveInput = { id: string; newStart: string; newEnd: string };
+type ResizeInput = { id: string; newEnd: string };
+type InsertInput = { targetBlockId: string; insertedBlockId: string; insertedStartAt: string; insertedEndAt: string };
+
+function dateAtClientX(clientX: number): string | null {
+  for (const column of document.querySelectorAll<HTMLElement>("[data-day-column]")) {
+    const rect = column.getBoundingClientRect();
+    if (clientX >= rect.left && clientX <= rect.right) return column.dataset.dayColumn ?? null;
+  }
+  return null;
+}
+
+function findInsertTarget(blocks: TimeBlock[], blockId: string, start: number, end: number, targetDate: string): TimeBlock | null {
+  return blocks
+    .filter((block) => {
+      if (block.id === blockId || dateOfDateTime(block.startAt) !== targetDate) return false;
+      const blockStart = minutesOfDateTime(block.startAt);
+      const blockEnd = minutesOfDateTime(block.endAt);
+      return start >= blockStart + SNAP_MINUTES && end <= blockEnd - SNAP_MINUTES;
+    })
+    .sort((left, right) => durationMinutes(left.startAt, left.endAt) - durationMinutes(right.startAt, right.endAt))[0] ?? null;
+}
+
+export function useTimelineBlockInteraction({
+  blocks,
+  visibleBlocks,
+  moveTimeBlock,
+  resizeTimeBlock,
+  insertTimeBlock,
+  onInteractionError,
+  onCommitStart,
+}: {
+  blocks: TimeBlock[];
+  visibleBlocks: TimeBlock[];
+  moveTimeBlock: (input: MoveInput) => Promise<unknown>;
+  resizeTimeBlock: (input: ResizeInput) => Promise<unknown>;
+  insertTimeBlock: (input: InsertInput) => Promise<unknown>;
+  onInteractionError: (error: unknown) => void;
+  onCommitStart: () => void;
+}) {
+  const [drag, setDrag] = useState<TimelineBlockDragState | null>(null);
+  const [dragInsertTarget, setDragInsertTarget] = useState<string | null>(null);
+  const activePointer = useRef<{ id: number; captureTarget: HTMLElement } | null>(null);
+
+  const cancelBlockInteraction = useCallback(() => {
+    const pointer = activePointer.current;
+    if (!pointer) return;
+    activePointer.current = null;
+    if (pointer.captureTarget.hasPointerCapture(pointer.id)) {
+      pointer.captureTarget.releasePointerCapture(pointer.id);
+    }
+    setDrag(null);
+    setDragInsertTarget(null);
+  }, []);
+
+  useEffect(() => {
+    function handleReleasedMouse(event: PointerEvent) {
+      if (activePointer.current?.id === event.pointerId
+        && event.pointerType === "mouse" && (event.buttons & 1) === 0) {
+        cancelBlockInteraction();
+      }
+    }
+
+    function handleLostPointerCapture(event: PointerEvent) {
+      const pointer = activePointer.current;
+      // A cross-date move hands capture from the card to the grid.
+      if (pointer?.id === event.pointerId
+        && (pointer.captureTarget === event.target || !pointer.captureTarget.isConnected)) {
+        cancelBlockInteraction();
+      }
+    }
+
+    // Recovery must also see events that no longer reach the captured element.
+    window.addEventListener("pointermove", handleReleasedMouse, true);
+    window.addEventListener("lostpointercapture", handleLostPointerCapture, true);
+    return () => {
+      window.removeEventListener("pointermove", handleReleasedMouse, true);
+      window.removeEventListener("lostpointercapture", handleLostPointerCapture, true);
+    };
+  }, [cancelBlockInteraction]);
+
+  function startBlockInteraction(e: React.PointerEvent, block: TimeBlock, kind: TimelineBlockDragState["kind"]) {
+    if (activePointer.current || drag || !canStartPointerDrag(e.button, e.isPrimary)) return;
+    e.preventDefault();
+    const captureTarget = e.currentTarget as HTMLElement;
+    captureTarget.setPointerCapture(e.pointerId);
+    activePointer.current = { id: e.pointerId, captureTarget };
+    setDrag({
+      kind,
+      blockId: block.id,
+      startMinutes: minutesOfDateTime(block.startAt),
+      endMinutes: minutesOfDateTime(block.endAt),
+      pointerStartY: e.clientY,
+      originalStart: minutesOfDateTime(block.startAt),
+      originalEnd: minutesOfDateTime(block.endAt),
+      targetDate: dateOfDateTime(block.startAt),
+      hasMoved: false,
+    });
+  }
+
+  function handleMoveStart(e: React.PointerEvent, block: TimeBlock) {
+    startBlockInteraction(e, block, "move");
+  }
+
+  function handleResizeStart(e: React.PointerEvent, block: TimeBlock) {
+    startBlockInteraction(e, block, "resize");
+  }
+
+  function handlePointerMove(e: React.PointerEvent) {
+    const pointer = activePointer.current;
+    if (!pointer || pointer.id !== e.pointerId) return;
+    if (!drag) return;
+    // 指针位移按分钟计算，再尝试贴齐相邻时间块。
+    const delta = Math.round((e.clientY - drag.pointerStartY) / PX_PER_MINUTE);
+
+    if (drag.kind === "move") {
+      const duration = drag.originalEnd - drag.originalStart;
+      const start = Math.max(0, Math.min(LAST_VALID_MINUTE - duration, drag.originalStart + delta));
+      const end = start + duration;
+      const targetDate = dateAtClientX(e.clientX) ?? drag.targetDate;
+      if (targetDate !== drag.targetDate) {
+        const grid = e.currentTarget.closest<HTMLElement>("[data-timeline-grid]");
+        if (grid && pointer.captureTarget !== grid) {
+          grid.setPointerCapture(pointer.id);
+          pointer.captureTarget = grid;
+        }
+      }
+      const hasMoved = drag.hasMoved || delta !== 0 || targetDate !== drag.targetDate;
+      const insertTarget = findInsertTarget(blocks, drag.blockId, start, end, targetDate);
+      const previousEdge = targetDate === drag.targetDate ? drag.snappedEdge : undefined;
+      const previousStart = previousEdge ? drag.startMinutes : undefined;
+      const candidates = hasMoved && !insertTarget
+        ? visibleBlocks.flatMap((block) => {
+          if (block.id === drag.blockId || dateOfDateTime(block.startAt) !== targetDate) return [];
+          return [
+            { edge: "start" as const, start: minutesOfDateTime(block.endAt) },
+            { edge: "end" as const, start: minutesOfDateTime(block.startAt) - duration },
+          ];
+        }).filter((candidate) =>
+          Math.abs(candidate.start - start) <= EDGE_SNAP_MINUTES
+          && candidate.start >= 0 && candidate.start + duration <= LAST_VALID_MINUTE
+        )
+        : [];
+      const isPrevious = (candidate: (typeof candidates)[number]) =>
+        candidate.edge === previousEdge && candidate.start === previousStart;
+      const snapped = candidates.sort((a, b) =>
+        Math.abs(a.start - start) - Math.abs(b.start - start)
+        || Number(isPrevious(b)) - Number(isPrevious(a))
+        || Number(a.edge === "end") - Number(b.edge === "end")
+        || a.start - b.start
+      )[0];
+      const previewStart = snapped?.start ?? start;
+      setDrag({
+        ...drag,
+        startMinutes: previewStart,
+        endMinutes: previewStart + duration,
+        targetDate,
+        hasMoved,
+        snappedEdge: snapped?.edge,
+      });
+      setDragInsertTarget(insertTarget?.id ?? null);
+      return;
+    }
+
+    const resizeDelta =
+      Math.sign(delta) *
+      Math.round(Math.abs(delta) / RESIZE_SNAP_MINUTES) *
+      RESIZE_SNAP_MINUTES;
+    const end = Math.max(
+      drag.originalStart + SNAP_MINUTES,
+      Math.min(LAST_VALID_MINUTE, drag.originalEnd + resizeDelta),
+    );
+    setDrag({ ...drag, endMinutes: end, hasMoved: drag.hasMoved || end !== drag.originalEnd });
+    setDragInsertTarget(null);
+  }
+
+  async function handlePointerUp(e: React.PointerEvent) {
+    if (activePointer.current?.id !== e.pointerId) return;
+    if (!drag || !drag.hasMoved) {
+      cancelBlockInteraction();
+      return;
+    }
+    // Keep the preview while saving, but stop accepting pointer events immediately.
+    activePointer.current = null;
+    onCommitStart();
+    const newStart = dateTimeFromMinutes(drag.targetDate, drag.startMinutes);
+    const newEnd = dateTimeFromMinutes(drag.targetDate, drag.endMinutes);
+    try {
+      if (drag.kind === "move") {
+        if (dragInsertTarget) {
+          await insertTimeBlock({ targetBlockId: dragInsertTarget, insertedBlockId: drag.blockId, insertedStartAt: newStart, insertedEndAt: newEnd });
+        } else {
+          await moveTimeBlock({ id: drag.blockId, newStart, newEnd });
+        }
+      } else {
+        await resizeTimeBlock({ id: drag.blockId, newEnd });
+      }
+    } catch (error) {
+      console.error("drag commit failed", error);
+      onInteractionError(error);
+    } finally {
+      setDrag(null);
+      setDragInsertTarget(null);
+    }
+  }
+
+  return {
+    drag,
+    dragInsertTarget,
+    handleMoveStart,
+    handleResizeStart,
+    handlePointerMove,
+    handlePointerUp,
+    cancelBlockInteraction,
+  };
+}
