@@ -22,7 +22,7 @@ permissions:
 jobs:
   release:
     name: Build and publish the macOS app
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       # The project is distributed without an Apple Developer certificate, so
       # the bundle is signed with an ad-hoc identity ("-") and is not
