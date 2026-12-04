@@ -97,9 +97,11 @@ fn open_database_with_retry(database_path: &Path) -> Result<Connection, AppError
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         ) {
             Ok(conn) => return Ok(conn),
-            Err(error) => last_error = Some(AppError::validation(format!(
-                "日程数据库暂时不可读：{error}"
-            ))),
+            Err(error) => {
+                last_error = Some(AppError::validation(format!(
+                    "日程数据库暂时不可读：{error}"
+                )))
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
     }

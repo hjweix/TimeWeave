@@ -1726,7 +1726,8 @@ mod unified_backup_tests {
 
     #[test]
     fn v2_backup_round_trip_keeps_projects_and_associations() {
-        let dir = std::env::temp_dir().join(format!("timeweave-project-backup-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("timeweave-project-backup-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("source.db");
         let first_backup = dir.join("first.db");
@@ -1767,10 +1768,7 @@ mod unified_backup_tests {
             let conn = Connection::open(&prepared).unwrap();
             let restored = repository::get_task(&conn, &task_id).unwrap().unwrap();
             assert_eq!(restored.project.unwrap().id, project_id);
-            assert_eq!(
-                repository::list_projects(&conn).unwrap()[0].name,
-                "百胜"
-            );
+            assert_eq!(repository::list_projects(&conn).unwrap()[0].name, "百胜");
             conn.execute("VACUUM INTO ?1", [second_backup.to_string_lossy().as_ref()])
                 .unwrap();
         }
@@ -1792,13 +1790,15 @@ mod unified_backup_tests {
 
     #[test]
     fn v1_backup_is_migrated_during_restore_preparation() {
-        let dir = std::env::temp_dir().join(format!("timeweave-v1-backup-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("timeweave-v1-backup-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("v1.db");
         let prepared = dir.join("prepared.db");
         {
             let conn = Connection::open(&source).unwrap();
-            conn.execute_batch(crate::task_core::tests::V1_SCHEMA).unwrap();
+            conn.execute_batch(crate::task_core::tests::V1_SCHEMA)
+                .unwrap();
             conn.pragma_update(None, "application_id", crate::task_core::FORMAT_ID)
                 .unwrap();
             conn.pragma_update(None, "user_version", 1).unwrap();
@@ -1814,12 +1814,17 @@ mod unified_backup_tests {
         assert_eq!(preview.data_summary.project_count, 0);
         prepare_restore_snapshot(&source, &prepared, None).unwrap();
         let conn = Connection::open(&prepared).unwrap();
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(version, crate::task_core::FORMAT_VERSION);
         assert_eq!(
-            conn.query_row("SELECT title FROM task_definitions WHERE id='t1'", [], |r| r
-                .get::<_, String>(0))
-                .unwrap(),
+            conn.query_row(
+                "SELECT title FROM task_definitions WHERE id='t1'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
             "v1 任务"
         );
         assert_eq!(

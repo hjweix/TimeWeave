@@ -145,8 +145,7 @@ pub fn setup(app: &mut tauri::App) -> tauri::Result<()> {
                     let py = y as f64 + (sub_y as f64 + 0.5) / 4.0;
                     let inside = (px - 10.0).powi(2) + (py - 10.0).powi(2) <= 64.0;
                     let diagonal = py + (px - 10.0) * 0.28;
-                    if inside && (diagonal - 8.45).abs() >= 0.78
-                        && (diagonal - 13.2).abs() >= 0.78
+                    if inside && (diagonal - 8.45).abs() >= 0.78 && (diagonal - 13.2).abs() >= 0.78
                     {
                         coverage += 1;
                     }

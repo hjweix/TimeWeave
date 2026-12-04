@@ -294,7 +294,10 @@ fn projects_default_empty_and_dedupe_names() {
         },
     )
     .unwrap();
-    assert_eq!(first.project.as_ref().unwrap().id, second.project.as_ref().unwrap().id);
+    assert_eq!(
+        first.project.as_ref().unwrap().id,
+        second.project.as_ref().unwrap().id
+    );
     assert_eq!(second.project.as_ref().unwrap().name, "百胜");
 
     let spaced = repo::create_task(

@@ -1343,7 +1343,10 @@ mod tests {
     #[test]
     fn schedule_tools_expose_only_bounded_schedule_capabilities() {
         let tools = schedule_tool_definitions();
-        assert_eq!(tools[0].parameters["properties"]["status"]["enum"], json!(["pending", "completed", "cancelled"]));
+        assert_eq!(
+            tools[0].parameters["properties"]["status"]["enum"],
+            json!(["pending", "completed", "cancelled"])
+        );
         assert_eq!(
             tools
                 .iter()
@@ -1372,7 +1375,12 @@ mod tests {
             updated_at: String::new(),
             completed_at: None,
             inbox_sort_order: 0,
-            tags: Vec::new(),unscheduled:true,recurring:false,today_instance_id:None,today_state:None,today_fragment_count:0,
+            tags: Vec::new(),
+            unscheduled: true,
+            recurring: false,
+            today_instance_id: None,
+            today_state: None,
+            today_fragment_count: 0,
             project: None,
         }
     }

@@ -259,12 +259,18 @@ where
         Ok(result) => match result {
             Ok(output) => output,
             Err(error) => {
-                log_request_line(database_path, &format!("request {request_id} failed: {error}"));
+                log_request_line(
+                    database_path,
+                    &format!("request {request_id} failed: {error}"),
+                );
                 return Err(error);
             }
         },
         Err(error) => {
-            log_request_line(database_path, &format!("request {request_id} failed: {error}"));
+            log_request_line(
+                database_path,
+                &format!("request {request_id} failed: {error}"),
+            );
             return Err(error);
         }
     };
@@ -355,18 +361,11 @@ where
                         .open(path)
                     {
                         use std::io::Write;
-                        let _ = writeln!(
-                            file,
-                            "--- {} ---",
-                            chrono::Local::now().to_rfc3339()
-                        );
+                        let _ = writeln!(file, "--- {} ---", chrono::Local::now().to_rfc3339());
                         let _ = writeln!(
                             file,
                             "tools: {}",
-                            event
-                                .get("tools")
-                                .map(Value::to_string)
-                                .unwrap_or_default()
+                            event.get("tools").map(Value::to_string).unwrap_or_default()
                         );
                         let _ = writeln!(
                             file,
@@ -402,12 +401,10 @@ where
                     .collect::<Vec<_>>();
                 if !unexpected.is_empty() {
                     let _ = child.start_kill();
-                    return Err(AppError::validation(
-                        format!(
-                            "Claude Code 请求了日程白名单以外的工具：{}",
-                            unexpected.join("、")
-                        ),
-                    ));
+                    return Err(AppError::validation(format!(
+                        "Claude Code 请求了日程白名单以外的工具：{}",
+                        unexpected.join("、")
+                    )));
                 }
                 // The schedule tools live in the MCP server. Only an explicit
                 // failure stops the run: the MCP connection is established

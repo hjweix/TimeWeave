@@ -840,7 +840,8 @@ CREATE TABLE preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at 
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         conn.execute_batch(V1_SCHEMA).unwrap();
-        conn.pragma_update(None, "application_id", FORMAT_ID).unwrap();
+        conn.pragma_update(None, "application_id", FORMAT_ID)
+            .unwrap();
         conn.pragma_update(None, "user_version", 1).unwrap();
         conn.execute_batch(
             "INSERT INTO task_definitions(id,title,created_at,updated_at) VALUES ('t1','v1 任务','2026-11-01T09:00:00','2026-11-01T09:00:00');
@@ -871,9 +872,12 @@ CREATE TABLE preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at 
             .unwrap();
         assert_eq!(counts, (1, 1, 1, 1, 1, 0));
         assert_eq!(
-            conn.query_row("SELECT title FROM task_definitions WHERE id='t1'", [], |r| r
-                .get::<_, String>(0))
-                .unwrap(),
+            conn.query_row(
+                "SELECT title FROM task_definitions WHERE id='t1'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
             "v1 任务"
         );
         let project: Option<String> = conn
