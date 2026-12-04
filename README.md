@@ -1,13 +1,44 @@
-# TimeWeave
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" alt="TimeWeave 应用图标" width="96" height="96">
+</p>
+<h1 align="center">TimeWeave</h1>
+<p align="center">本地优先的 macOS 日程应用。把任务拖进时间轴，按自己的节奏安排一天。</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-333652?style=flat-square&amp;logo=apple" alt="支持 Apple Silicon 和 Intel Mac">
+  <img src="https://img.shields.io/badge/%E6%95%B0%E6%8D%AE-%E6%9C%AC%E5%9C%B0%E4%BC%98%E5%85%88-426658?style=flat-square&amp;logo=sqlite" alt="本地优先，使用 SQLite 保存数据">
+</p>
+<p align="center">
+  <a href="#安装">安装</a> · <a href="#界面预览">界面预览</a> · <a href="#本地开发">本地开发</a>
+</p>
 
-TimeWeave 是一款本地优先的 macOS 日程应用。先把任务放进收件箱，再拖到时间轴上安排。计划变动时，可以直接移动、调整时长，或在原计划中插入一段新安排。
+![TimeWeave 工作台，左侧是收件箱，中间是日时间轴，右侧是任务详情与 Markdown 清单](.github/readme/timeline-and-task.png)
 
 ## 主要功能
 
-- **收集与安排**。用收件箱快速记录任务，为任务添加项目、标签、优先级和 Markdown 备注。日、周、列表、3 日、月概览与四象限视图适合不同的计划方式。
-- **调整与重复**。在时间轴拖动任务、调整时长、插入并切分原计划。支持每日、每周、每月、每年重复，完成状态逐次记录。
-- **回顾与分享**。找回往期未完成的安排，查看每日完成情况和计划时长，按完整、模糊或隐私模式导出 PNG 分享卡。
-- **可选日程助手**。查询日程并生成改期提案，确认后才写入日程。使用远程模型时，由用户配置服务和凭据。
+- 📥 **收集任务**。随手记进收件箱，再补充项目、标签、优先级和 Markdown 备注。
+- 🗓️ **在时间轴上排程**。拖动时间块、调整时长，也可以插入临时安排并切分原计划。重复任务支持每日、每周、每月和每年。
+- 🎨 **回顾与分享**。找回往期未完成的安排，查看当天的完成情况与计划时长，按完整、模糊或隐私模式导出 PNG 分享卡。
+- ✨ **可选日程助手**。查询日程或生成改期提案，确认后才会写入日程。使用远程模型时，由用户配置服务和凭据。
+
+## 界面预览
+
+### 跨日安排
+
+在日、3 日、周、月概览、列表和四象限视图之间切换。在 3 日视图中，还可以把安排直接拖到另一日。
+
+![3 日视图并排显示产品研究、发布准备和会议的时间块](.github/readme/three-day-calendar.png)
+
+### 每日回顾与分享
+
+左侧查看完成率和计划时长，右侧预览分享卡。可以挑选分享条目、切换隐私模式，再导出 PNG。
+
+![每日回顾展示完成情况和计划时长，右侧预览暖纸手账分享卡](.github/readme/review-and-share.png)
+
+### 本地 Agent 对话
+
+在时间轴旁打开日程 Agent，问一句「看看今天有什么安排」，就能在对话里查看当天任务和时间。Agent 提出的改期需要你确认后才会生效。
+
+![TimeWeave 的本地 Agent 对话面板与时间轴并排，展示当天三项日程及各自的时间](.github/readme/agent-conversation.png)
 
 ## 安装
 
