@@ -5,14 +5,7 @@ const MONTH_NAMES = ["正月", "二月", "三月", "四月", "五月", "六月",
 const DIGITS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 const LEAP = "闰";
 
-function icuMonthDay(date: string): string {
-  const formatter = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
-    month: "long",
-    day: "numeric",
-    numberingSystem: "latn",
-    timeZone: "Asia/Shanghai",
-  });
-  if (formatter.resolvedOptions().calendar !== "chinese") return "";
+function icuMonthDay(formatter: Intl.DateTimeFormat, date: string): string {
   const parts = formatter.formatToParts(new Date(`${date}T12:00:00+08:00`));
   const month = parts.find((part) => part.type === "month")?.value ?? "";
   const day = Number(parts.find((part) => part.type === "day")?.value);
@@ -44,14 +37,22 @@ describe("formatLunarDate", () => {
   });
 
   it("matches the ICU chinese calendar for every supported day", () => {
+    const formatter = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
+      month: "long",
+      day: "numeric",
+      numberingSystem: "latn",
+      timeZone: "Asia/Shanghai",
+    });
+    if (formatter.resolvedOptions().calendar !== "chinese") return;
+
     const mismatches: string[] = [];
     for (let stamp = Date.UTC(1900, 0, 31); stamp < Date.UTC(2102, 0, 1); stamp += 86400000) {
       const date = new Date(stamp).toISOString().slice(0, 10);
-      const expected = icuMonthDay(date);
+      const expected = icuMonthDay(formatter, date);
       if (!expected) continue;
       const actual = lunarMonthDay(date);
       if (actual !== expected && mismatches.length < 5) mismatches.push(`${date}: ${actual} != ${expected}`);
     }
     expect(mismatches).toEqual([]);
-  });
+  }, 60_000);
 });
