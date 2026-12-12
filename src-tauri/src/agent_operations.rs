@@ -83,6 +83,12 @@ pub enum UserScheduleAction {
         block_id: String,
         new_end: String,
     },
+    Insert {
+        target_block_id: String,
+        inserted_block_id: String,
+        inserted_start_at: String,
+        inserted_end_at: String,
+    },
     Complete {
         block_id: String,
         status: String,
@@ -492,6 +498,23 @@ pub fn apply_user_action(
         }
         UserScheduleAction::Resize { block_id, new_end } => {
             repository::resize_time_block(&tx, &block_id, &new_end)?;
+        }
+        UserScheduleAction::Insert {
+            target_block_id,
+            inserted_block_id,
+            inserted_start_at,
+            inserted_end_at,
+        } => {
+            repository::insert_time_block(
+                &tx,
+                repository::InsertTimeBlockInput {
+                    target_block_id,
+                    inserted_block_id,
+                    inserted_start_at,
+                    inserted_end_at,
+                },
+            )?;
+            summary = "插入日程并切分原安排".into();
         }
         UserScheduleAction::Complete { block_id, status } => {
             repository::update_time_block(

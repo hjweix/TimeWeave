@@ -94,7 +94,10 @@ export function AppTopBar({
     <header data-app-toolbar data-tauri-drag-region className="app-chrome-header flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface-2/60 pr-4">
       <div className="flex items-center gap-1">
         <Button variant="ghost" size="iconSm" aria-label={sidebarOpen ? "收起任务侧栏" : "展开任务侧栏"} aria-expanded={sidebarOpen} aria-controls="task-sidebar" onClick={onToggleSidebar} title="显示或隐藏任务侧栏"><PanelLeft className="h-[18px] w-[18px]" strokeWidth={1.6} /></Button>
-        <Button variant="ghost" size="iconSm" aria-label="新建日程" onClick={onNewSchedule} title="新建日程"><Plus className="h-5 w-5" strokeWidth={1.6} /></Button>
+        <Button variant="ghost" size="sm" className="min-h-10 min-w-10 gap-1.5 px-2.5 text-ink" aria-label="新建日程" onClick={onNewSchedule} title="新建日程">
+          <Plus className="h-5 w-5" strokeWidth={1.6} />
+          <span className="hidden min-[900px]:inline">新建</span>
+        </Button>
         {canUndoScheduleAction && (
           <Button
             variant="ghost"
@@ -130,7 +133,7 @@ export function AppTopBar({
             </div>
           </PopoverContent>
         </Popover>
-        <Button variant="ghost" size="iconSm" aria-label="搜索" title="搜索" onClick={onOpenSearch}><Search className="h-[18px] w-[18px]" strokeWidth={1.6} /></Button>
+        <Button variant="ghost" size="iconSm" className="h-10 w-10" aria-label="搜索" title={`搜索（${formatChord("mod+f")}）`} onClick={onOpenSearch}><Search className="h-[18px] w-[18px]" strokeWidth={1.6} /></Button>
         {!quadrantView && <Popover>
           <PopoverTrigger asChild><Button variant="ghost" size="xs" disabled={mode === "month" && !listView} title={mode === "month" && !listView ? "月视图暂不支持筛选" : "筛选日程"} aria-label={filtered ? "筛选日程（已筛选）" : "筛选日程"} className={filtered ? "h-10 w-10 text-accent" : "h-10 w-10"}><Filter className="h-3.5 w-3.5" /><span className="sr-only">{filtered ? "已筛选" : "筛选"}</span></Button></PopoverTrigger>
           <PopoverContent align="end" className="w-64 space-y-3">
@@ -168,9 +171,9 @@ export function WorkspaceHeading({date,mode,listView,quadrantView,onDateChange,b
    </div>
   </div>
   {!quadrantView && <div className="flex shrink-0 items-center">
-   <Button variant="ghost" size="iconSm" aria-label="上一段" onClick={()=>onDateChange(shiftPeriod(date,listView?"day":mode,-1))}><ChevronLeft className="h-4 w-4" /></Button>
-   <Button variant="ghost" size="sm" onClick={()=>onDateChange(todayStr())} className={date!==todayStr()?"text-accent":""}>今天</Button>
-   <Button variant="ghost" size="iconSm" aria-label="下一段" onClick={()=>onDateChange(shiftPeriod(date,listView?"day":mode,1))}><ChevronRight className="h-4 w-4" /></Button>
+   <Button variant="ghost" size="iconSm" className="h-10 w-10" aria-label="上一段" onClick={()=>onDateChange(shiftPeriod(date,listView?"day":mode,-1))}><ChevronLeft className="h-4 w-4" /></Button>
+   <Button variant="ghost" size="sm" onClick={()=>onDateChange(todayStr())} className={`min-h-10 ${date!==todayStr()?"text-accent":""}`}>今天</Button>
+   <Button variant="ghost" size="iconSm" className="h-10 w-10" aria-label="下一段" onClick={()=>onDateChange(shiftPeriod(date,listView?"day":mode,1))}><ChevronRight className="h-4 w-4" /></Button>
   </div>}
  </div>;
 }

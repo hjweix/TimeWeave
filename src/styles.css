@@ -229,6 +229,27 @@ body {
   }
 }
 
+/* A multi-day grid needs room for both dates and overlapping blocks. */
+@media (1001px <= width < 1700px) {
+  .agent-panel-room:has([data-timeline-header]):has(> [aria-label="任务详情"]) {
+    padding-right: 0;
+  }
+
+  :has(> .agent-panel-room > [aria-label="任务详情"]):has(> .agent-panel-room [data-timeline-header]) > :is([data-agent-panel], [data-agent-panel-loading]) {
+    top: auto;
+    right: 20px;
+    bottom: 20px;
+    height: min(65dvh, 620px);
+    border-radius: 16px;
+    padding-bottom: 16px;
+    box-shadow: 0 12px 40px var(--shadow-drop-22);
+  }
+}
+
+body:has([role="dialog"][aria-modal="true"]) [data-agent-launcher-root] {
+  visibility: hidden;
+}
+
 * {
   box-sizing: border-box;
 }

@@ -80,6 +80,11 @@ export function BlockCard({
   const projectName = block.project?.name;
   const showTime = height >= 40;
   const compact = height < 56;
+  const start = new Date(block.startAt).getTime();
+  const end = new Date(block.endAt).getTime();
+  const duration = Math.round((end - start) / 60_000);
+  const inProgress = block.status === "planned" && !taskCompleted && !!now
+    && start <= now.getTime() && now.getTime() < end;
   const overdue =
     block.status !== "completed" &&
     block.status !== "cancelled" &&
@@ -94,6 +99,7 @@ export function BlockCard({
           <ContextMenuTrigger asChild>
             <div
               data-block-card={block.id}
+              data-block-current={inProgress || undefined}
               tabIndex={0}
               role="group"
               aria-label={`安排：${block.taskTitle}，${projectName ? `项目 ${projectName}，` : ""}${formatClock(block.startAt)} 到 ${formatClock(block.endAt)}。${kindLabel(block.kind)}。按 Enter 或空格打开详情。`}
@@ -115,12 +121,12 @@ export function BlockCard({
                 onSelect?.();
                 onClick?.(e as unknown as React.MouseEvent<HTMLDivElement>);
               }}
-              className={`@container absolute select-none rounded-md border border-l-[3px] ${style} ${dragging ? "z-40 opacity-80 ring-1 ring-accent" : "z-20"} ${
+              className={`@container absolute select-none rounded-lg border border-l-4 ${style} ${dragging ? "z-40 opacity-80 ring-1 ring-accent" : "z-20"} ${
                 selected ? "ring-1 ring-accent/70" : ""
-              } ${executed ? "opacity-55" : ""} ${taskCompleted ? "ring-1 ring-success/45" : ""} group cursor-grab overflow-hidden transition-[box-shadow,opacity] active:cursor-grabbing`}
+              } ${inProgress ? "border-l-accent" : ""} ${executed ? "opacity-55" : ""} ${taskCompleted ? "ring-1 ring-success/45" : ""} group cursor-grab overflow-hidden outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing`}
               style={{ top, height, width, left }}
             >
-              <div className={`flex h-full flex-col px-2 ${compact ? "justify-center py-0" : "py-1.5"}`} style={{ paddingLeft: 10 }}>
+              <div className={`flex h-full flex-col px-1 @[100px]:px-2 ${compact ? "justify-center py-0" : "py-1.5"}`}>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -148,10 +154,11 @@ export function BlockCard({
                       {projectName}
                     </span>
                   )}
-                  <div data-block-title className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-tight ${executed || taskCompleted ? "line-through" : ""}`}>
+                  <div data-block-title className={`min-w-0 flex-1 truncate text-[13px] font-semibold leading-tight ${executed || taskCompleted ? "line-through" : ""}`}>
                     {block.taskTitle}
                   </div>
-                  {compact && showTime && <span data-block-time className="shrink-0 whitespace-nowrap text-[10px] tabular-nums text-ink-muted">{formatClock(block.startAt)} – {formatClock(block.endAt)}</span>}
+                  {inProgress && !compact && <span className="hidden shrink-0 text-[10px] font-medium @[200px]:inline">进行中</span>}
+                  {compact && showTime && <span data-block-time className="hidden shrink-0 whitespace-nowrap text-[10px] tabular-nums text-ink-muted @[150px]:inline">{formatClock(block.startAt)} – {formatClock(block.endAt)}</span>}
                   {!showTime && <span aria-hidden="true" className="hidden shrink-0 whitespace-nowrap text-[10px] tabular-nums text-ink-muted @[240px]:inline">{formatClock(block.startAt)}</span>}
                   {compact && overdue > 0 && (
                     <MotionItem
@@ -168,13 +175,16 @@ export function BlockCard({
                   <MotionItem
                     key="block-footer"
                     {...(dragging ? { layout: false } : {})}
-                    className="mt-auto flex min-w-0 items-center gap-1 text-[11px] tabular-nums text-ink-muted"
+                    className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] tabular-nums text-ink-muted @[135px]:pl-[22px]"
                   >
                     {showTime && (
                       <>
                         <span className="font-mono">{formatClock(block.startAt)}</span>
                         <span className="text-ink-faint">–</span>
                         <span className="font-mono">{formatClock(block.endAt)}</span>
+                        {height >= 90 && duration > 0 && (
+                          <span className="ml-1 hidden @[200px]:inline">· {formatOverdueDuration(duration)}</span>
+                        )}
                       </>
                     )}
                     {overdue > 0 && (
@@ -212,6 +222,7 @@ export function BlockCard({
           <div className="font-medium">{block.taskTitle}</div>
           {projectName && <div className="max-w-64 truncate opacity-75">项目：{projectName}</div>}
           <div className="tabular-nums opacity-75">{formatClock(block.startAt)} – {formatClock(block.endAt)} · {kindLabel(block.kind)}</div>
+          {inProgress && <div>进行中</div>}
         </TooltipContent>
       </Tooltip>
       <ContextMenuContent

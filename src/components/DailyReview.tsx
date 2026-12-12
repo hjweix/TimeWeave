@@ -27,6 +27,7 @@ export function DailyReview({
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const selectionDate = useRef<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (!data || data.date !== date) return;
@@ -68,6 +69,7 @@ export function DailyReview({
 
   return (
     <ShareCardView date={date} onDateChange={onDateChange} onBack={onBack} data={data}
+      sharing={sharing} onSharingChange={setSharing}
       selectedItemIds={selectionDate.current === date ? selectedItemIds : null}>
       <div>
         {summary.isError ? (
@@ -81,7 +83,8 @@ export function DailyReview({
         ) : !data ? (
           <div className="p-10 text-sm text-ink-faint">暂无数据</div>
         ) : (
-          <div className="mx-auto max-w-2xl px-5 py-5">
+          <div className="mx-auto max-w-3xl px-5 py-5 sm:px-8 sm:py-8">
+            {!sharing && <>
             <div className="mb-3">
               <div className="text-xs font-semibold uppercase tracking-[0.2em] text-ink-faint">
                 每日复盘
@@ -161,13 +164,11 @@ export function DailyReview({
                 </div>
               </dl>
             </section>
+            </>}
 
-            <div className="mt-4">
+            {sharing ? <div>
               <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
-                  时间轴
-                </div>
-                <div className="mt-1 text-xs text-ink-muted">勾选要导出的安排</div>
+                <h1 className="text-lg font-semibold text-ink">选择分享内容</h1>
                 {data.timeline.length > 0 && (
                   <div className="flex items-center gap-1">
                     <span className="mr-1 text-[11px] text-ink-muted">已选 {selectedItemIds.length}/{data.timeline.length} 项</span>
@@ -221,7 +222,28 @@ export function DailyReview({
                   </Presence>
                 </div>
               )}
-            </div>
+            </div> : (
+              <section aria-labelledby="daily-review-timeline-heading">
+                <h2 id="daily-review-timeline-heading" className="mb-3 text-base font-semibold text-ink">当天安排</h2>
+                {data.timeline.length ? (
+                  <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                    {data.timeline.map((item) => {
+                      const complete = item.status === "completed";
+                      return (
+                        <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+                          <span className="w-24 shrink-0 text-xs tabular-nums text-ink-muted">{item.startAt.slice(11, 16)}–{item.endAt.slice(11, 16)}</span>
+                          <span className="min-w-28 flex-1 break-words text-sm text-ink">{item.taskTitle}</span>
+                          <span className="text-xs text-ink-muted">{kindLabel(item.kind)}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-xs ${complete ? "bg-success/10 text-success" : "bg-surface-2 text-ink-muted"}`}>
+                            {complete ? "已完成" : item.status === "cancelled" ? "已取消" : "未完成"}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <p className="rounded-xl border border-line bg-surface p-5 text-sm text-ink-muted">这一天还没有安排任何时间块。</p>}
+              </section>
+            )}
           </div>
         )}
       </div>

@@ -256,6 +256,7 @@ export type UserScheduleAction =
   | {type:"delete_occurrence";instanceId:string;scope:"this"|"future"}
   | { type: "create"; taskId: string; startAt: string; endAt: string; kind: TimeBlockKind }
   | { type: "create_planned"; taskId: string; startAt: string; endAt: string; kind: TimeBlockKind; requireFree?: boolean; acceptAnyPlanned?: boolean }
+  | { type: "insert"; targetBlockId: string; insertedBlockId: string; insertedStartAt: string; insertedEndAt: string }
   | { type: "move"; blockId: string; newStart: string; newEnd: string }
   | { type: "resize"; blockId: string; newEnd: string }
   | { type: "complete"; blockId: string; status: "planned" | "completed" }

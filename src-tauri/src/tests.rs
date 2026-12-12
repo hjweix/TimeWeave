@@ -241,6 +241,47 @@ fn user_action_delete_is_immediate_and_undo_is_persistent() {
     assert!(ops::undo_user_action(&conn, &operation.id).is_err());
 }
 #[test]
+fn user_action_insertion_undo_restores_both_schedules_across_days() {
+    let conn = db::in_memory_connection();
+    let task_a = task(&conn, "方案");
+    let task_b = task(&conn, "会议");
+    let target = scheduled(
+        &conn,
+        &task_a.id,
+        "2026-11-19T09:00:00",
+        "2026-11-19T12:00:00",
+    );
+    let inserted = scheduled(
+        &conn,
+        &task_b.id,
+        "2026-11-18T10:00:00",
+        "2026-11-18T11:00:00",
+    );
+    let operation = ops::apply_user_action(
+        &conn,
+        ops::UserScheduleAction::Insert {
+            target_block_id: target.id.clone(),
+            inserted_block_id: inserted.id.clone(),
+            inserted_start_at: "2026-11-19T10:00:00".into(),
+            inserted_end_at: "2026-11-19T11:00:00".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(repo::list_time_blocks(&conn).unwrap().len(), 3);
+    ops::undo_user_action(&conn, &operation.id).unwrap();
+    assert_eq!(repo::list_time_blocks(&conn).unwrap().len(), 2);
+    let restored_target = repo::get_block(&conn, &target.id).unwrap().unwrap();
+    let restored_inserted = repo::get_block(&conn, &inserted.id).unwrap().unwrap();
+    assert_eq!(
+        (restored_target.start_at, restored_target.end_at),
+        (target.start_at, target.end_at)
+    );
+    assert_eq!(
+        (restored_inserted.start_at, restored_inserted.end_at),
+        (inserted.start_at, inserted.end_at)
+    );
+}
+#[test]
 fn user_action_delete_task_is_undoable() {
     let conn = db::in_memory_connection();
     let t = task(&conn, "要删除的任务");

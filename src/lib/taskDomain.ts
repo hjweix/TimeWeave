@@ -262,6 +262,9 @@ export class TaskDomain {
             return this.schedule(input.taskId, input.startAt, input.endAt, input.kind);
         case "move": return this.move(input.blockId, input.newStart, input.newEnd);
         case "resize": return this.move(input.blockId, this.fragment(input.blockId).startAt, input.newEnd);
+        case "insert":
+            this.move(input.insertedBlockId, input.insertedStartAt, input.insertedEndAt);
+            return this.split(input.targetBlockId, input.insertedBlockId);
         case "complete": return this.completeFragment(input.blockId, input.status === "completed");
         case "delete": return this.removeFragment(input.blockId);
         case "delete_task": {

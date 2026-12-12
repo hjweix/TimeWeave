@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   DndContext,
@@ -130,6 +129,21 @@ function AppShell({
   const dragPointerRef = useRef<{ clientX: number; clientY: number } | null>(
     null,
   );
+  useEffect(() => {
+    function trackPointer(event: PointerEvent) {
+      if (!event.isPrimary) return;
+      dragPointerRef.current = { clientX: event.clientX, clientY: event.clientY };
+    }
+    // Capture the release before dnd-kit's document listener finalizes the drop.
+    window.addEventListener("pointerdown", trackPointer, true);
+    window.addEventListener("pointermove", trackPointer, true);
+    window.addEventListener("pointerup", trackPointer, true);
+    return () => {
+      window.removeEventListener("pointerdown", trackPointer, true);
+      window.removeEventListener("pointermove", trackPointer, true);
+      window.removeEventListener("pointerup", trackPointer, true);
+    };
+  }, []);
   const draftFlusherRef = useRef<(() => Promise<void>) | null>(null);
 
   // The sync background loop already runs every few seconds, so a window
@@ -284,6 +298,7 @@ function AppShell({
       setSidebarOpen(true);
       setInboxFocusRequest((request) => request + 1);
     },
+    search: () => setSearchOpen(true),
     "agent-panel": () => { if (view !== "settings") setAgentPanelOpen((open) => !open); },
     "toggle-settings": () => {
       if (view === "settings") document.querySelector<HTMLButtonElement>("[data-settings-back]")?.click();
@@ -329,6 +344,7 @@ function AppShell({
   const {
     pendingDrop,
     draggedTask,
+    dragAnnouncement,
     handleDragStart,
     handleDragMove,
     handleDragOver,
@@ -406,6 +422,14 @@ function AppShell({
     <TooltipProvider delayDuration={450}>
       <DndContext
         sensors={sensors}
+        accessibility={{
+          announcements: {
+            onDragStart: ({ active }) => `已开始拖动${active.data.current?.taskTitle ? `「${active.data.current.taskTitle}」` : "任务"}。`,
+            onDragOver: () => undefined,
+            onDragEnd: () => undefined,
+            onDragCancel: () => "已取消拖动。",
+          },
+        }}
         collisionDetection={(args) => {
           const hits = pointerWithin(args);
           return hits.length ? hits : rectIntersection(args);
@@ -416,21 +440,10 @@ function AppShell({
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
-        <div
-          className="flex h-screen flex-col overflow-hidden bg-bg"
-          onPointerMoveCapture={(event: ReactPointerEvent<HTMLDivElement>) => {
-            dragPointerRef.current = {
-              clientX: event.clientX,
-              clientY: event.clientY,
-            };
-          }}
-          onPointerUpCapture={(event: ReactPointerEvent<HTMLDivElement>) => {
-            dragPointerRef.current = {
-              clientX: event.clientX,
-              clientY: event.clientY,
-            };
-          }}
-        >
+        <div className="flex h-screen flex-col overflow-hidden bg-bg">
+          <div role="status" aria-live="polite" aria-atomic="true" data-workspace-drag-announcement className="sr-only">
+            {dragAnnouncement}
+          </div>
           <AppTopBar
             sidebarOpen={sidebarOpen}
             onToggleSidebar={() => setSidebarOpen((open) => !open)}
@@ -462,7 +475,19 @@ function AppShell({
               plannedTaskIds={plannedIds}
               onTogglePlanned={togglePlanned}
               onUndoableOperation={setUndoableOperationId}
-              plannedPanel={<PlannedTasksPanel drawer date={selectedDate} tasks={(tasksQuery.data ?? []).filter((task) => plannedIds.has(task.id))} loading={plannedQuery.isLoading || tasksQuery.isLoading} error={plannedQuery.isError || tasksQuery.isError} onRetry={() => { void plannedQuery.refetch(); void tasksQuery.refetch(); }} onRemove={(id) => togglePlanned(id, false)} onSchedule={(id, time) => void schedulePlanned(id, time)} />}
+              plannedPanel={<PlannedTasksPanel
+                drawer
+                date={selectedDate}
+                tasks={(tasksQuery.data ?? []).filter((task) => plannedIds.has(task.id))}
+                inboxCandidates={(tasksQuery.data ?? []).filter((task) => task.unscheduled && task.status === "pending" && !plannedIds.has(task.id))}
+                adding={setPlanned.isPending}
+                onAdd={(id) => togglePlanned(id, true)}
+                loading={plannedQuery.isLoading || tasksQuery.isLoading}
+                error={plannedQuery.isError || tasksQuery.isError}
+                onRetry={() => { void plannedQuery.refetch(); void tasksQuery.refetch(); }}
+                onRemove={(id) => togglePlanned(id, false)}
+                onSchedule={(id, time) => void schedulePlanned(id, time)}
+              />}
               onDeleted={(id) => {
                 clearTaskDetail(id);
               }}

@@ -83,6 +83,7 @@ export function AgentLauncher({
       )}
       <div
         data-agent-launcher-root
+        hidden={open}
         className="fixed bottom-5 right-5 z-[150]"
       >
         <button

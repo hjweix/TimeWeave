@@ -46,7 +46,7 @@ export function ScheduleSearch({ open, onOpenChange, onSelect, onSelectTask }: {
     }
   }
   return <Dialog open={open} onOpenChange={onOpenChange} className="h-[min(520px,calc(100dvh-72px))] w-[min(560px,calc(100vw-32px))]">
-    <header className="flex items-center justify-between border-b border-line px-5 py-4"><div><DialogTitle className="text-base font-semibold">搜索</DialogTitle><DialogDescription className="mt-1 text-xs text-ink-muted">{scope === "tasks" ? "搜索所有任务的标题" : "搜索日程标题、任务内容和标签"}</DialogDescription></div><Button variant="ghost" size="iconSm" aria-label="关闭搜索" onClick={() => onOpenChange(false)}><X size={16} /></Button></header>
+    <header className="flex items-center justify-between border-b border-line px-5 py-4"><div><DialogTitle className="text-base font-semibold">搜索</DialogTitle><DialogDescription className="mt-1 text-xs text-ink-muted">{scope === "tasks" ? "按标题搜索，选择结果后打开任务详情" : "按标题、内容或标签搜索，选择结果后定位到日程"}</DialogDescription></div><Button variant="ghost" size="iconSm" aria-label="关闭搜索" onClick={() => onOpenChange(false)}><X size={16} /></Button></header>
     <div className="flex gap-2 px-5 pt-3" role="group" aria-label="搜索范围">
       <Button size="xs" variant="ghost" aria-pressed={scope === "tasks"} disabled={pending} onClick={() => { setScope("tasks"); setPage(0); setError(""); }}>全部任务</Button>
       <Button size="xs" variant="ghost" aria-pressed={scope === "schedule"} disabled={pending} onClick={() => { setScope("schedule"); setPage(0); setError(""); }}>日程</Button>

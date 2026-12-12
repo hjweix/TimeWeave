@@ -315,7 +315,7 @@ export function TaskDetail({
             onChange={(e) => setTitle(e.target.value)}
             onBlur={saveTitle}
             onKeyDown={(e) => e.key === "Enter" && saveTitle()}
-            className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-1 text-xl font-semibold shadow-none hover:border-transparent focus:border-transparent focus:shadow-none"
+            className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-1 text-xl font-semibold tracking-tight shadow-none hover:border-transparent focus:border-transparent focus-visible:ring-2 focus-visible:ring-accent"
             aria-label="任务标题"
             placeholder="任务标题"
           />
@@ -562,7 +562,7 @@ function TaskTimeRow({ task, primary, blocksQuery, onUndoableOperation, onEditTi
           <Button size="sm" variant="ghost"
             disabled={blocksQuery.isLoading}
             title="编辑时间"
-            className="h-auto min-h-9 min-w-0 shrink justify-start whitespace-normal px-2 py-1.5 text-left text-sm font-medium text-ink hover:bg-surface-2"
+            className="h-auto min-h-10 min-w-0 shrink justify-start whitespace-normal rounded-lg bg-surface-2 px-2.5 py-2 text-left text-sm font-semibold tabular-nums text-ink hover:bg-raised"
             onClick={() => onEditTime(primary ?? null)}
           >
             <span>{blocksQuery.isLoading ? "加载中…" : primary ? formatTaskRange(primary, String(new Date().getFullYear())) : "设置开始和结束时间"}</span>

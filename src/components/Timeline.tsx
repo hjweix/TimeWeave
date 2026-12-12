@@ -33,7 +33,6 @@ import { formatErrorMessage } from "../lib/errorMessage";
 import { findCopySlot } from "../lib/copySlot";
 import { toast } from "sonner";
 import {
-  useInsertTimeBlock,
   useMergeSplitGroup,
   useUserScheduleAction,
   useUpdateTimeBlock,
@@ -195,7 +194,6 @@ export function Timeline({
   const [carryoverOpen, setCarryoverOpen] = useState(false);
 
   const scheduleAction = useUserScheduleAction();
-  const insertBlock = useInsertTimeBlock();
   const mergeSplitGroup = useMergeSplitGroup();
   const updateBlock = useUpdateTimeBlock();
   const createScheduledTask = useCreateScheduledTask();
@@ -247,7 +245,11 @@ export function Timeline({
       onUndoableOperation(result.id);
       return result;
     },
-    insertTimeBlock: insertBlock.mutateAsync,
+    insertTimeBlock: async (input) => {
+      const result = await scheduleAction.mutateAsync({ type: "insert", ...input });
+      onUndoableOperation(result.id);
+      return result;
+    },
     onInteractionError: (error) => setInteractionError(errorMessage(error)),
     onCommitStart: suppressTaskOpen,
   });
@@ -546,7 +548,7 @@ export function Timeline({
     }
   }
 
-  const currentMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
   const nowIndicator = (
     <div
       role="img"
@@ -556,13 +558,19 @@ export function Timeline({
       style={{ top: currentMinutes * PX_PER_MINUTE }}
     >
       <div className="h-px bg-danger/80" />
-      <div className="absolute -left-1 -top-[3px] h-2 w-2 rounded-full bg-danger" />
+      <span aria-hidden="true" className="absolute left-0 top-0 -translate-y-1/2 rounded-sm bg-danger px-1 py-0.5 text-[10px] font-semibold leading-none text-surface tabular-nums">
+        {timeOfMinutes(currentMinutes)}
+      </span>
     </div>
   );
   return (
     <div className="relative flex h-full flex-1 flex-col overflow-hidden bg-surface">
       {dates.length>1 && <div data-timeline-header className="flex h-9 shrink-0 border-b border-line/70 bg-surface text-xs" style={{paddingLeft:TIME_LABEL_WIDTH}}>
-        {dates.map((date,index)=><div key={date} id={`timeline-date-${date}`} className={`flex-1 py-2 text-center ${index?"border-l border-line/60":""}`}>{date.slice(5)} <span className="text-ink-muted">{new Date(date+"T12:00:00").toLocaleDateString("zh-CN",{weekday:"short"})}</span></div>)}
+        {dates.map((date, index) => (
+          <div key={date} id={`timeline-date-${date}`} title={date} className={`@container min-w-0 flex-1 truncate py-2 text-center ${index ? "border-l border-line/60" : ""}`}>
+            {date.slice(5)} <span className="hidden text-ink-muted @[64px]:inline">{new Date(date + "T12:00:00").toLocaleDateString("zh-CN", { weekday: "short" })}</span>
+          </div>
+        ))}
       </div>}
 
       <Presence>{interactionError&&<MotionError key="timeline-error"><div role="alert" className="border-b border-danger/20 bg-danger/5 px-4 py-2 text-xs text-danger">{interactionError}</div></MotionError>}</Presence>
@@ -869,7 +877,7 @@ export function Timeline({
                           {isDragInsertTarget && (
                             <div className="pointer-events-none absolute inset-1 rounded-lg border-2 border-dashed border-accent bg-accent/10">
                               <span className="absolute left-2 top-2 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium text-white">
-                                插入到此计划
+                                松开后切分原安排
                               </span>
                             </div>
                           )}
@@ -891,7 +899,11 @@ export function Timeline({
                                         insertRange.startMinutes) *
                                       PX_PER_MINUTE,
                                   }}
-                                />
+                                >
+                                  <span className="rounded bg-surface px-1 text-[10px] tabular-nums text-ink">
+                                    {timeOfMinutes(insertRange.startMinutes)}–{timeOfMinutes(insertRange.endMinutes)}
+                                  </span>
+                                </div>
                               )}
                             </div>
                           )}
@@ -928,13 +940,17 @@ export function Timeline({
                   {pendingDrop?.date === date && (
                     <div
                       data-pending-drop
-                      className="pointer-events-none absolute inset-x-1 z-20 rounded-lg border border-dashed border-accent bg-accent/5"
+                      className="pointer-events-none absolute inset-x-1 z-30 overflow-hidden rounded-lg border border-dashed border-accent bg-accent/10 p-1"
                       style={{
                         top: pendingDrop.minutes * PX_PER_MINUTE,
                         height:
                           (pendingDrop.durationMinutes ?? 60) * PX_PER_MINUTE,
                       }}
-                    />
+                    >
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink">
+                        {timeOfMinutes(pendingDrop.minutes)}–{timeOfMinutes(pendingDrop.minutes + (pendingDrop.durationMinutes ?? 60))}
+                      </span>
+                    </div>
                   )}
                   {quickCreate?.date === date && (
                     <Popover
@@ -987,7 +1003,7 @@ export function Timeline({
                                 新建日程
                               </div>
                               <div className="mt-0.5 text-[11px] tabular-nums text-ink-faint">
-                                {quickCreate.date} · 点击其他时间位置可重新安排
+                                {formatDateHeading(quickCreate.date)}
                               </div>
                             </div>
                             <Button
@@ -1105,6 +1121,29 @@ export function Timeline({
                                 setQuickCreate({ ...quickCreate, duration });
                               }} />
                           </div>
+                          {!quickCreate.showDetails && !quickCreate.insertIntoBlockId && (
+                            <div role="group" aria-label="常用时长" className="mt-2 flex flex-wrap gap-1.5">
+                              {[15, 30, 60, 90].map((duration) => (
+                                <Button
+                                  key={duration}
+                                  type="button"
+                                  size="xs"
+                                  variant={quickCreate.duration === duration ? "secondary" : "outline"}
+                                  aria-pressed={quickCreate.duration === duration}
+                                  onClick={() => {
+                                    setQuickCreateError(null);
+                                    setQuickCreate({
+                                      ...quickCreate,
+                                      duration,
+                                      minutes: Math.min(quickCreate.minutes, LAST_VALID_MINUTE - duration),
+                                    });
+                                  }}
+                                >
+                                  {duration} 分钟
+                                </Button>
+                              ))}
+                            </div>
+                          )}
                           <div className="mt-2 flex min-h-8 items-center gap-3 border-b border-line pb-2 text-sm">
                             <span className="shrink-0 text-xs text-ink-muted">项目</span>
                             <ProjectCombobox

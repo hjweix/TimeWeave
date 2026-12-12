@@ -30,6 +30,8 @@ export function ShareCardView({
   date,
   onDateChange,
   onBack,
+  sharing,
+  onSharingChange,
   selectedItemIds,
   data,
   children,
@@ -37,6 +39,8 @@ export function ShareCardView({
   date: string;
   onDateChange: (d: string) => void;
   onBack: () => void;
+  sharing: boolean;
+  onSharingChange: (sharing: boolean) => void;
   selectedItemIds: string[] | null;
   data: DailySummary | undefined;
   children: ReactNode;
@@ -58,9 +62,10 @@ export function ShareCardView({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [sharing]);
 
-  const shareData = data ? summaryForShare(data, selectedItemIds) : null;
+  const selectionEmpty = !!data?.timeline.length && selectedItemIds?.length === 0;
+  const shareData = data && !selectionEmpty ? summaryForShare(data, selectedItemIds) : null;
   const size = ASPECT_SIZE[aspect];
   const previewWidth = Math.max(1, Math.min(520, previewSpace.width - 32, (previewSpace.height - 32) * size.width / size.height));
   const previewHeight = Math.round((previewWidth * size.height) / size.width);
@@ -89,7 +94,7 @@ export function ShareCardView({
       });
       if (!path) return;
       await api.savePngFile(path, base64);
-      toast.success("已导出到下载目录", {
+      toast.success("PNG 已导出", {
         description: (
           <span className="block max-w-[min(70vw,32rem)] break-all text-xs">
             {path}
@@ -113,11 +118,11 @@ export function ShareCardView({
           <Button
             variant="ghost"
             size="sm"
-            onClick={onBack}
+            onClick={sharing ? () => onSharingChange(false) : onBack}
             className="gap-1"
           >
             <BackIcon className="h-4 w-4" />
-            返回
+            {sharing ? "返回复盘" : "返回"}
           </Button>
           <div className="mx-2 h-4 w-px bg-line" />
           <Button
@@ -140,7 +145,7 @@ export function ShareCardView({
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
+          {sharing ? <Button
             size="sm"
             onClick={handleExport}
             disabled={!shareData || exporting}
@@ -148,12 +153,15 @@ export function ShareCardView({
           >
             <ShareIcon className="h-3.5 w-3.5" />
             {exporting ? "导出中…" : "导出 PNG"}
-          </Button>
+          </Button> : <Button size="sm" disabled={!data} onClick={() => onSharingChange(true)} className="gap-1.5">
+            <ShareIcon className="h-3.5 w-3.5" />
+            分享
+          </Button>}
         </div>
       </header>
-      <div data-review-layout className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto @[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[900px]:overflow-hidden">
-        <section aria-label="每日回顾" className="min-w-0 @[900px]:overflow-y-auto">{children}</section>
-        <section aria-label="分享卡预览" className="flex min-h-[540px] min-w-0 flex-col border-t border-line @[900px]:min-h-0 @[900px]:border-l @[900px]:border-t-0">
+      <div data-review-layout className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto ${sharing ? "@[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[900px]:overflow-hidden" : ""}`}>
+        <section aria-label={sharing ? "分享内容" : "每日回顾"} className={`min-w-0 ${sharing ? "@[900px]:overflow-y-auto" : ""}`}>{children}</section>
+        {sharing && <section aria-label="分享卡预览" className="flex min-h-[540px] min-w-0 flex-col border-t border-line @[900px]:min-h-0 @[900px]:border-l @[900px]:border-t-0">
         <div className="flex flex-wrap justify-center gap-2 border-b border-line bg-surface px-3 py-2">
           <Segmented
             label="隐私模式"
@@ -191,6 +199,7 @@ export function ShareCardView({
       </div>
 
       <div ref={previewRef} className="min-h-0 flex-1 overflow-hidden p-4">
+        {selectionEmpty && <p role="status" className="py-8 text-center text-sm text-ink-muted">尚未选择分享内容</p>}
         {shareData && (
           <div className="flex justify-center">
             <div style={{ width: previewWidth, height: previewHeight }}>
@@ -208,7 +217,7 @@ export function ShareCardView({
           </div>
         )}
       </div>
-        </section>
+        </section>}
       </div>
     </div>
   );
