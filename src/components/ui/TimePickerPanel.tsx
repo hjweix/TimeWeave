@@ -112,9 +112,9 @@ function Column({
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() => onSelect(item)}
             className={cn(
-              "flex h-8 w-full items-center justify-center rounded-md font-mono text-xs tabular-nums outline-none transition-[color,background-color] focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.16)]",
+              "flex h-8 w-full items-center justify-center rounded-md font-mono text-xs tabular-nums outline-none transition-[color,background-color] focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)]",
               active
-                ? "bg-accent font-medium text-white"
+                ? "bg-accent-solid font-medium text-white"
                 : "text-ink-muted hover:bg-surface-2 hover:text-ink",
               isDisabled && "cursor-not-allowed text-ink-faint/35 hover:bg-transparent hover:text-ink-faint/35",
             )}

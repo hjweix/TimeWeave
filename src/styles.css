@@ -13,9 +13,12 @@
   --color-ink-faint: #6a6b65;
   --color-accent: #5266c7;
   --color-accent-strong: #4354ad;
+  --color-accent-solid: #5266c7;
+  --color-accent-solid-strong: #4354ad;
   --color-success: #4f9874;
   --color-warning: #b98738;
   --color-danger: #ba5d58;
+  --color-danger-solid: #ba5d58;
   --color-interruption: #b9824d;
   --color-break: #638775;
 
@@ -57,6 +60,95 @@
     "Microsoft YaHei", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Monaco,
     Consolas, "Liberation Mono", monospace;
+}
+
+/* Elevation and focus-ring colors. They live outside `@theme` because the
+   components only reference them through `var()` inside shadow utilities, and
+   they must be swappable per theme without generating extra utilities. */
+:root {
+  --hairline-08: rgba(34, 35, 32, 0.08);
+  --hairline-10: rgba(34, 35, 32, 0.1);
+  --hairline-inset: rgba(34, 35, 32, 0.05);
+  --hairline-success: rgba(55, 133, 96, 0.24);
+  --shadow-drop-04: rgba(34, 35, 32, 0.04);
+  --shadow-drop-05: rgba(34, 35, 32, 0.05);
+  --shadow-drop-12: rgba(74, 102, 118, 0.12);
+  --shadow-drop-16: rgba(34, 35, 32, 0.16);
+  --shadow-drop-17: rgba(34, 35, 32, 0.17);
+  --shadow-drop-18: rgba(34, 35, 32, 0.18);
+  --shadow-drop-20: rgba(34, 35, 32, 0.2);
+  --shadow-drop-22: rgba(34, 35, 32, 0.22);
+  --shadow-drop-24: rgba(34, 35, 32, 0.24);
+  --shadow-accent-22: rgba(67, 84, 173, 0.22);
+  --ring-accent-10: rgba(82, 102, 199, 0.1);
+  --ring-accent-12: rgba(82, 102, 199, 0.12);
+  --ring-accent-16: rgba(82, 102, 199, 0.16);
+  --ring-accent-18: rgba(82, 102, 199, 0.18);
+  --ring-accent-35: rgba(82, 102, 199, 0.35);
+  --ring-danger-12: rgba(186, 93, 88, 0.12);
+  --ring-danger-30: rgba(186, 93, 88, 0.3);
+}
+
+/* Dark appearance. `src/lib/theme.ts` resolves the preference and writes
+   `data-theme` on the document element before the first render, so this block
+   is the single source of the dark palette. Accent and danger keep two
+   flavours: the base token is for text, borders and tints on a surface, while
+   the `-solid` token stays dark enough to carry white text. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #131413;
+  --color-surface: #1d1e1d;
+  --color-inbox-surface: #181918;
+  --color-surface-2: #252725;
+  --color-raised: #2f312f;
+  --color-line: #2c2e2c;
+  --color-line-strong: #434642;
+  --color-ink: #ecece7;
+  --color-ink-muted: #a8a9a3;
+  --color-ink-faint: #8d8e88;
+  --color-accent: #93a5f6;
+  --color-accent-strong: #b6c2fb;
+  --color-accent-solid: #5266c7;
+  --color-accent-solid-strong: #6579da;
+  --color-success: #7fc4a0;
+  --color-warning: #dcb068;
+  --color-danger: #e58a83;
+  --color-danger-solid: #b9544f;
+  --color-interruption: #d9a56f;
+  --color-break: #8fb5a2;
+
+  --color-focus-block: #212a4d;
+  --color-focus-block-ink: #bcc8f8;
+  --color-meeting-block: #2a2444;
+  --color-meeting-block-ink: #d2c6f2;
+  --color-meeting-block-line: #8468c9;
+  --color-interruption-block: #382a1f;
+  --color-interruption-block-ink: #ecc9a1;
+  --color-break-block: #1e3028;
+  --color-break-block-ink: #a8d2bd;
+  --color-carryover: #2a2420;
+
+  --hairline-08: rgba(255, 255, 255, 0.1);
+  --hairline-10: rgba(255, 255, 255, 0.12);
+  --hairline-inset: rgba(255, 255, 255, 0.07);
+  --hairline-success: rgba(127, 196, 160, 0.4);
+  --shadow-drop-04: rgba(0, 0, 0, 0.3);
+  --shadow-drop-05: rgba(0, 0, 0, 0.32);
+  --shadow-drop-12: rgba(0, 0, 0, 0.45);
+  --shadow-drop-16: rgba(0, 0, 0, 0.5);
+  --shadow-drop-17: rgba(0, 0, 0, 0.5);
+  --shadow-drop-18: rgba(0, 0, 0, 0.55);
+  --shadow-drop-20: rgba(0, 0, 0, 0.55);
+  --shadow-drop-22: rgba(0, 0, 0, 0.6);
+  --shadow-drop-24: rgba(0, 0, 0, 0.65);
+  --shadow-accent-22: rgba(0, 0, 0, 0.4);
+  --ring-accent-10: rgba(147, 165, 246, 0.16);
+  --ring-accent-12: rgba(147, 165, 246, 0.18);
+  --ring-accent-16: rgba(147, 165, 246, 0.24);
+  --ring-accent-18: rgba(147, 165, 246, 0.26);
+  --ring-accent-35: rgba(147, 165, 246, 0.55);
+  --ring-danger-12: rgba(229, 138, 131, 0.2);
+  --ring-danger-30: rgba(229, 138, 131, 0.45);
 }
 
 html,
@@ -351,6 +443,17 @@ button:active:not(:disabled):not([data-static-press]) {
   border: 1px solid var(--color-line);
   background: var(--color-surface);
   box-shadow: 0 1px 2px rgba(34, 35, 32, 0.04), 0 10px 28px rgba(34, 35, 32, 0.035);
+}
+
+html[data-theme="dark"] .notebook-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+/* Dialog and confirm scrims tint with `ink`, which turns light in the dark
+   palette and would fog the workspace instead of dimming it. The dark scrim
+   is therefore a dedicated dark-only override on the shared overlay hook. */
+html[data-theme="dark"] [data-motion-overlay] {
+  background-color: rgba(0, 0, 0, 0.55);
 }
 
 /* Native macOS window chrome: keep the traffic lights clear of view headers. */

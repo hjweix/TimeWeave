@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bot, CalendarDays, CheckCircle2, CloudUpload, DatabaseBackup, Keyboard, LoaderCircle, PanelTop } from "lucide-react";
+import { ArrowLeft, Bot, CalendarDays, CheckCircle2, CloudUpload, DatabaseBackup, Keyboard, LoaderCircle, Monitor, Moon, Palette, PanelTop, Sun } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import type { AgentLlmProvider, BackupPreview, LocalAgentStatus, TimeBlockKind } from "../types";
@@ -18,6 +18,7 @@ import { FormField } from "./ui/FormField";
 import { DurationSelect } from "./ui/DurationSelect";
 import { Input, Switch } from "./ui/FormControls";
 import { Select } from "./ui/Select";
+import { SegmentedControl, type SegmentedOption } from "./ui/SegmentedControl";
 import { toast } from "sonner";
 import { MotionItem, Presence } from "./ui/MotionPresence";
 import { formatErrorMessage } from "../lib/errorMessage";
@@ -26,9 +27,12 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { ShortcutList } from "./ShortcutHelp";
 import { cn } from "../lib/cn";
+import { useThemePreference, type ThemePreference } from "../lib/theme";
+import { TimelineDiagnosticsSettings } from "./TimelineDiagnosticsSettings";
 
 const settingsPages = [
   { id: "defaults", label: "日程", icon: CalendarDays },
+  { id: "appearance", label: "外观", icon: Palette },
   { id: "data", label: "数据与同步", icon: DatabaseBackup },
   { id: "agent", label: "Agent 模型", icon: Bot },
   { id: "shortcuts", label: "快捷键", icon: Keyboard },
@@ -36,6 +40,12 @@ const settingsPages = [
 ] as const;
 
 const settingsRow = "flex flex-wrap items-center justify-between gap-3 border-t border-line py-3";
+
+const appearanceOptions: readonly SegmentedOption<ThemePreference>[] = [
+  { value: "light", label: "亮色", icon: Sun },
+  { value: "dark", label: "暗色", icon: Moon },
+  { value: "system", label: "跟随系统", icon: Monitor },
+];
 
 /**
  * Wraps the Settings body so the error boundary can contain a render
@@ -60,6 +70,7 @@ export function Settings({
 }) {
   const preferences = useAppPreferences();
   const updatePreferences = useUpdateAppPreferences();
+  const { preference: themePreference, resolved: resolvedTheme, setPreference: setThemePreference } = useThemePreference();
   const icloud = useIcloudStatus();
   const setIcloudEnabled = useSetIcloudEnabled();
   const syncNow = useSyncNow();
@@ -404,7 +415,7 @@ export function Settings({
       </div>}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
         <Button size="sm" onClick={saveAgent} disabled={!saved || updatePreferences.isPending}>{updatePreferences.isPending ? "保存中…" : "保存 Agent 设置"}</Button>
-        <Button size="sm" variant="outline" onClick={testConnection} disabled={isTestingConnection} aria-busy={isTestingConnection} className={testStatus?.kind === "success" ? "text-success shadow-[0_0_0_1px_rgba(55,133,96,0.24),0_1px_2px_rgba(34,35,32,0.05)]" : undefined}>
+        <Button size="sm" variant="outline" onClick={testConnection} disabled={isTestingConnection} aria-busy={isTestingConnection} className={testStatus?.kind === "success" ? "text-success shadow-[0_0_0_1px_var(--hairline-success),0_1px_2px_var(--shadow-drop-05)]" : undefined}>
           {isTestingConnection ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
           {!isTestingConnection && testStatus?.kind === "success" ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : null}
           <span aria-live="polite">{isTestingConnection ? "正在测试…" : testStatus?.kind === "success" ? "连接成功" : "测试连接和日程工具"}</span>
@@ -514,7 +525,30 @@ export function Settings({
           </div>
         </section>}
 
+        {page === "appearance" && <section id="settings-appearance">
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold text-ink">界面外观</h3>
+            <p className="mt-1 text-xs text-ink-faint">选择亮色或暗色界面，或跟随系统外观。切换立即生效，并保存在这台设备上。</p>
+          </div>
+          <div className={settingsRow}>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium text-ink">外观</div>
+              <div className="mt-0.5 text-xs text-ink-faint">
+                当前显示：{resolvedTheme === "dark" ? "暗色" : "亮色"}
+                {themePreference === "system" ? "（跟随系统）" : ""}
+              </div>
+            </div>
+            <SegmentedControl
+              ariaLabel="界面外观"
+              value={themePreference}
+              onValueChange={setThemePreference}
+              options={appearanceOptions}
+            />
+          </div>
+        </section>}
+
         {page === "data" && <div className="space-y-6">
+        <TimelineDiagnosticsSettings />
         <section id="settings-data">
           <h3 className="mb-3 text-sm font-semibold text-ink">本地备份</h3>
           <details className="border-t border-line py-3 text-sm">

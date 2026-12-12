@@ -3,9 +3,11 @@ import { api } from "../api";
 import type { Task, TimeBlock, TimeBlockKind, AgentScheduleProposal, AgentScheduleChange } from "../types";
 import { useAllTimeBlocks, useApplyAgentSchedule, useCancelAgentSchedule, usePrepareAgentSchedule, useUserScheduleAction } from "../hooks/useData";
 import { dateTimeFromMinutes, todayStr } from "../lib/time";
-import { DateInput, DateTimeInput, TimeInput, Select, Button } from "./ui/FormControls";
+import { DateInput, DateTimeInput, DurationSelect, TimeInput, Select, Button } from "./ui/FormControls";
 import { moveSlotIsFree, recommendMoveSlots, shiftMoveEnd } from "../lib/moveSlots";
 import { Dialog, DialogDescription, DialogTitle } from "./ui/Dialog";
+
+const MS_PER_MINUTE = 60_000;
 
 export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPreview=false, createTask=false, editBlock=null, onConfirmed, onUndoableOperation }: {
   task: Task|null; open:boolean; onOpenChange:(open:boolean)=>void;
@@ -23,6 +25,9 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
   const moveBlock = agentPreview ? editBlock : null;
   const allBlocks = useAllTimeBlocks(open && !!moveBlock);
   const date = start.slice(0, 10);
+  // Picker fields store local calendar values without a time zone.
+  const startStamp = Date.parse(start + "Z");
+  const duration = (Date.parse(end + "Z") - startStamp) / MS_PER_MINUTE;
   const slots = moveBlock && date && allBlocks.data ? recommendMoveSlots(allBlocks.data, moveBlock, date) : [];
   const schedule=useUserScheduleAction(); const prepare=usePrepareAgentSchedule();
   const apply=useApplyAgentSchedule(); const cancel=useCancelAgentSchedule();
@@ -36,6 +41,17 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
   },[open,task?.id,editBlock?.id]);
   function discard(){if(proposal)void cancel.mutateAsync(proposal.id).catch(()=>undefined);setProposal(null);}
   function close(next:boolean){if(movingRef.current)return;if(!next)discard();onOpenChange(next);}
+  function changeDuration(minutes: number | null) {
+    if (minutes === null) return;
+    const nextEnd = new Date(startStamp + minutes * MS_PER_MINUTE);
+    if (!Number.isFinite(nextEnd.getTime()) || nextEnd.getUTCFullYear() > 9999) {
+      setError("持续时间超出可设置的日期范围。");
+      return;
+    }
+    discard();
+    setEnd(nextEnd.toISOString().slice(0, 16));
+    setError(null);
+  }
   function changeMoveTimes(nextStart: string, nextEnd: string, fromRecommendation = false) {
     setStart(nextStart);
     setEnd(nextEnd);
@@ -128,6 +144,18 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
           </div>
         </fieldset>
       ) : <>
+        {!editBlock && (
+          <div className="space-y-1">
+            <span className="block text-xs text-ink-muted">持续时间</span>
+            <DurationSelect
+              ariaLabel="持续时间"
+              value={duration > 0 ? duration : null}
+              fallbackLabel="选择持续时间"
+              onChange={changeDuration}
+              disabled={pending || !Number.isFinite(startStamp)}
+            />
+          </div>
+        )}
         <label className="block space-y-1 text-xs text-ink-muted"><span>开始</span><DateTimeInput aria-label="开始时间" value={start} allowEmpty={false} onValueChange={(value)=>{discard();setStart(value);}} /></label>
         <label className="block space-y-1 text-xs text-ink-muted"><span>结束</span><DateTimeInput aria-label="结束时间" value={end} allowEmpty={false} onValueChange={(value)=>{discard();setEnd(value);}} /></label>
       </>}

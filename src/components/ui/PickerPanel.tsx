@@ -141,7 +141,7 @@ export function PickerPanel({
                 : { visibility: "hidden" }
             }
             className={cn(
-              "pointer-events-auto z-[200] flex max-h-[70vh] flex-col overflow-y-auto rounded-2xl bg-surface p-3 text-ink shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_20px_54px_rgba(34,35,32,0.18)] outline-none",
+              "pointer-events-auto z-[200] flex max-h-[70vh] flex-col overflow-y-auto rounded-2xl bg-surface p-3 text-ink shadow-[0_0_0_1px_var(--hairline-08),0_20px_54px_var(--shadow-drop-18)] outline-none",
               className,
             )}
           >

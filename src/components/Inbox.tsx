@@ -133,7 +133,7 @@ export function Inbox({
   return (
     <aside id="task-sidebar" data-inbox-panel aria-label="任务侧栏" aria-busy={tasksQuery.isLoading}
       hidden={!open} inert={!open}
-      className={`${open ? "flex" : "hidden"} h-full w-[216px] shrink-0 flex-col border-r border-line bg-inbox-surface`}>
+      className={`${open ? "flex" : "hidden"} h-full w-[216px] shrink-0 select-none flex-col border-r border-line bg-inbox-surface`}>
       <h2 className="px-4 pb-2 pt-5 text-sm font-semibold">任务</h2>
       <nav aria-label="任务导航" className="space-y-1 px-3 pb-4">
         {([
@@ -165,7 +165,7 @@ export function Inbox({
             onChange={(e) => setTitle(e.target.value)}
             aria-label="快速记录一个任务"
             placeholder="快速记录一个任务"
-            className="h-10 border-line bg-surface-2/60 pl-9 text-xs shadow-none hover:bg-surface-2 focus:bg-surface"
+            className="h-10 select-text border-line bg-surface-2/60 pl-9 text-xs shadow-none hover:bg-surface-2 focus:bg-surface"
           />
         </div>
       </form>}
@@ -294,7 +294,7 @@ function InboxRow({
             window.getSelection()?.removeAllRanges();
           }}
           className={`group flex cursor-grab select-none items-center gap-1 rounded-md px-1 text-[13px] outline-none transition-[background-color,color,box-shadow,opacity] active:cursor-grabbing ${
-            selected ? "bg-white text-ink" : "text-ink-muted hover:bg-white hover:text-ink"
+            selected ? "bg-surface text-ink" : "text-ink-muted hover:bg-surface hover:text-ink"
           } ${isDragging ? "opacity-40" : ""}`}
         >
       <Button

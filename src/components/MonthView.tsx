@@ -90,13 +90,13 @@ export function MonthView({
               aria-current={isToday ? "date" : undefined}
               aria-label={`${cell}${isSelected ? "，当前选中日期" : ""}，${stats?.count ?? 0} 项日程`}
               onClick={() => onSelectDay(cell)}
-              className={`flex min-h-16 flex-col items-start gap-1 border-b border-r border-line/60 p-2 text-left outline-none transition-[background-color,box-shadow] hover:bg-surface-2 focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.12)] ${
+              className={`flex min-h-16 flex-col items-start gap-1 border-b border-r border-line/60 p-2 text-left outline-none transition-[background-color,box-shadow] hover:bg-surface-2 focus-visible:shadow-[0_0_0_3px_var(--ring-accent-12)] ${
                 inMonth ? "bg-bg" : "bg-surface/50"
               }`}
             >
               <span
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-xs tabular-nums ${
-                  isToday ? "bg-accent font-medium text-white" : isSelected ? "bg-accent/10 font-medium text-accent" : "text-ink-muted"
+                  isToday ? "bg-accent-solid font-medium text-white" : isSelected ? "bg-accent/10 font-medium text-accent" : "text-ink-muted"
                 }`}
               >
                 {Number(cell.slice(8))}

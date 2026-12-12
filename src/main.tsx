@@ -1,9 +1,16 @@
 import { applyNativeChromeFlag } from "./lib/platform";
+import { initTheme, startThemeSync } from "./lib/theme";
+import { observeTimelinePointers } from "./lib/timelineDiagnostics";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig } from "motion/react";
 import App from "./App";
 import "./styles.css";
+
+// Resolve the stored appearance before anything paints, so the first frame
+// already uses the right palette instead of flashing the light one.
+initTheme();
+startThemeSync();
 
 // Suppress WebView navigation menus while keeping native editing actions.
 // Run after React handlers so custom task menus keep their normal behavior.
@@ -29,6 +36,7 @@ async function bootstrap() {
   const TodayWindow = new URLSearchParams(window.location.search).get("window") === "today"
     ? (await import("./components/TodayWindow")).default : null;
   if (TodayWindow) document.documentElement.dataset.window = "today";
+  else observeTimelinePointers();
   applyNativeChromeFlag();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

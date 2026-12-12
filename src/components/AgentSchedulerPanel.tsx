@@ -733,7 +733,7 @@ export function AgentSchedulerPanel({
       data-agent-panel
       role="dialog"
       aria-label="Agent 安排"
-      className="fixed bottom-24 right-5 z-[125] flex max-h-[calc(100dvh-8rem)] min-h-0 w-[420px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-4 text-ink shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_24px_80px_rgba(34,35,32,0.22)]"
+      className="fixed bottom-24 right-5 z-[125] flex max-h-[calc(100dvh-8rem)] min-h-0 w-[420px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-4 text-ink shadow-[0_0_0_1px_var(--hairline-08),0_24px_80px_var(--shadow-drop-22)]"
     >
       <div data-agent-announcement role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {agentAnnouncement}
@@ -804,7 +804,7 @@ export function AgentSchedulerPanel({
               data-agent-message={message.role}
               className={`max-w-[88%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-xs leading-relaxed ${
                 message.role === "user"
-                  ? "self-end rounded-br-sm bg-accent text-white"
+                  ? "self-end rounded-br-sm bg-accent-solid text-white"
                   : "self-start rounded-bl-sm bg-surface-2 text-ink"
               }`}
             >
@@ -857,7 +857,7 @@ export function AgentSchedulerPanel({
                         if (item.timeBlockId) setSelectedActionBlockId(item.timeBlockId);
                         else if (task) onPreview(task, {});
                       }}
-                      className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:shadow-[0_0_0_2px_rgba(82,102,199,0.35)]"
+                      className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:shadow-[0_0_0_2px_var(--ring-accent-35)]"
                     >
                       <span className="min-w-0 flex-1 truncate text-xs">{item.title}</span>
                       <span className="shrink-0 tabular-nums text-[10.5px] text-ink-faint">{item.info}</span>
@@ -1085,7 +1085,7 @@ export function AgentSchedulerPanel({
                 data-selected={selected ? "true" : "false"}
                 className={`flex flex-col gap-2 rounded-lg border px-3 py-2 transition-[border-color,background-color,box-shadow] ${
                   selected
-                    ? "border-accent bg-accent/8 shadow-[0_0_0_3px_rgba(82,102,199,0.10)]"
+                    ? "border-accent bg-accent/8 shadow-[0_0_0_3px_var(--ring-accent-10)]"
                     : "border-line bg-bg hover:border-line-strong"
                 }`}
               >
@@ -1094,7 +1094,7 @@ export function AgentSchedulerPanel({
                     type="button"
                     data-agent-select={candidate.taskId}
                     onClick={() => setSelectedId(candidate.taskId)}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:shadow-[0_0_0_2px_rgba(82,102,199,0.35)] rounded"
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:shadow-[0_0_0_2px_var(--ring-accent-35)] rounded"
                   >
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -1158,7 +1158,7 @@ export function AgentSchedulerPanel({
             data-agent-action={action.id}
             onClick={() => runAction(action.kind)}
             disabled={parsing}
-            className="shrink-0 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-ink-muted outline-none transition-[border-color,color,box-shadow,opacity] hover:border-line-strong hover:text-ink focus-visible:shadow-[0_0_0_2px_rgba(82,102,199,0.35)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="shrink-0 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-ink-muted outline-none transition-[border-color,color,box-shadow,opacity] hover:border-line-strong hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--ring-accent-35)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {action.shortLabel}
           </button>
@@ -1170,12 +1170,12 @@ export function AgentSchedulerPanel({
             aria-expanded={moreActionsOpen}
             onClick={() => setMoreActionsOpen((open) => !open)}
             disabled={parsing}
-            className="rounded-full border border-transparent px-2 py-1 text-[11.5px] text-ink-faint outline-none transition-[color,box-shadow,opacity] hover:text-ink focus-visible:shadow-[0_0_0_2px_rgba(82,102,199,0.35)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-full border border-transparent px-2 py-1 text-[11.5px] text-ink-faint outline-none transition-[color,box-shadow,opacity] hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--ring-accent-35)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             更多…
           </button>
           {moreActionsOpen && (
-            <div className="absolute bottom-full right-0 z-10 mb-1 flex w-max flex-col gap-0.5 rounded-xl border border-line bg-surface p-1 shadow-[0_12px_32px_rgba(34,35,32,0.16)]">
+            <div className="absolute bottom-full right-0 z-10 mb-1 flex w-max flex-col gap-0.5 rounded-xl border border-line bg-surface p-1 shadow-[0_12px_32px_var(--shadow-drop-16)]">
               {AGENT_ACTIONS.slice(3).map((action) => (
                 <button
                   key={action.id}
@@ -1186,7 +1186,7 @@ export function AgentSchedulerPanel({
                     runAction(action.kind);
                   }}
                   disabled={parsing}
-                  className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[11.5px] text-ink-muted outline-none transition-[background-color,color] hover:bg-surface-2 hover:text-ink focus-visible:shadow-[0_0_0_2px_rgba(82,102,199,0.35)]"
+                  className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-[11.5px] text-ink-muted outline-none transition-[background-color,color] hover:bg-surface-2 hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--ring-accent-35)]"
                 >
                   {action.shortLabel}
                 </button>
@@ -1203,7 +1203,7 @@ export function AgentSchedulerPanel({
         placeholder="说说你想查询或调整什么日程…"
         rows={2}
         autoFocus
-        className="w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_rgba(82,102,199,0.12)]"
+        className="w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--ring-accent-12)]"
       />
       <div className="flex items-center gap-2">
         {parsing ? (

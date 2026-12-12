@@ -73,6 +73,7 @@ import {
   Presence,
 } from "./ui/MotionPresence";
 import { useTimelineBlockInteraction } from "../hooks/useTimelineBlockInteraction";
+import { recordTimelineDiagnostic } from "../lib/timelineDiagnostics";
 import { useTimelineGridSelection } from "../hooks/useTimelineGridSelection";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -311,7 +312,7 @@ export function Timeline({
 
   useEffect(() => {
     const cancelPointerInteraction = () => {
-      cancelBlockInteraction();
+      cancelBlockInteraction("window-blur");
       cancelGridSelection();
     };
     window.addEventListener("blur", cancelPointerInteraction);
@@ -524,19 +525,23 @@ export function Timeline({
     id: string,
     input: { kind?: TimeBlockKind; status?: TimeBlockStatus },
   ) {
+    const changingCompletion = input.status === "planned" || input.status === "completed";
     try {
       if (input.status === "planned" || input.status === "completed") {
+        recordTimelineDiagnostic("complete.save.start", { status: input.status });
         const result = await scheduleAction.mutateAsync({
           type: "complete",
           blockId: id,
           status: input.status,
         });
+        recordTimelineDiagnostic("complete.save.result", { ok: true });
         onUndoableOperation(result.id);
       } else {
         await updateBlock.mutateAsync({ id, ...input });
       }
       setInteractionError(null);
     } catch (err) {
+      if (changingCompletion) recordTimelineDiagnostic("complete.save.result", { ok: false });
       setInteractionError(errorMessage(err));
     }
   }
@@ -574,7 +579,7 @@ export function Timeline({
                 type="button"
                 onClick={() => setCarryoverOpen((open) => !open)}
                 data-static-press
-                className="flex min-h-10 w-full cursor-pointer items-center gap-1.5 px-3 text-left text-xs font-medium text-danger outline-none transition-[color,background-color,box-shadow] hover:bg-danger/5 hover:text-danger/80 focus-visible:shadow-[inset_0_0_0_2px_rgba(186,93,88,0.3)]"
+                className="flex min-h-10 w-full cursor-pointer items-center gap-1.5 px-3 text-left text-xs font-medium text-danger outline-none transition-[color,background-color,box-shadow] hover:bg-danger/5 hover:text-danger/80 focus-visible:shadow-[inset_0_0_0_2px_var(--ring-danger-30)]"
                 aria-expanded={carryoverOpen}
               >
                 <MotionIconSwap stateKey={carryoverOpen ? "open" : "closed"}>
@@ -640,7 +645,7 @@ export function Timeline({
             if (event.target === event.currentTarget) void handlePointerUp(event);
           }}
           onPointerCancel={() => {
-            cancelBlockInteraction();
+            cancelBlockInteraction("pointer-cancel");
             cancelGridSelection();
           }}
         >
@@ -863,14 +868,14 @@ export function Timeline({
                           />
                           {isDragInsertTarget && (
                             <div className="pointer-events-none absolute inset-1 rounded-lg border-2 border-dashed border-accent bg-accent/10">
-                              <span className="absolute left-2 top-2 rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-white">
+                              <span className="absolute left-2 top-2 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium text-white">
                                 插入到此计划
                               </span>
                             </div>
                           )}
                           {isInsertModeTarget && (
                             <div className="pointer-events-none absolute inset-0 z-30 rounded-lg border-2 border-dashed border-accent/70 bg-accent/5">
-                              <span className="absolute left-2 top-2 rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-white">
+                              <span className="absolute left-2 top-2 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium text-white">
                                 拖选要插入的时段
                               </span>
                               {insertRange && (
@@ -900,7 +905,7 @@ export function Timeline({
                       <MotionItem
                         key="empty-grid-selection"
                         data-empty-grid-selection
-                        className="pointer-events-none absolute inset-x-1 z-20 rounded-lg border border-accent/50 bg-accent/15 shadow-[0_8px_20px_rgba(74,102,118,0.12)]"
+                        className="pointer-events-none absolute inset-x-1 z-20 rounded-lg border border-accent/50 bg-accent/15 shadow-[0_8px_20px_var(--shadow-drop-12)]"
                         style={{
                           top: selectedRange.startMinutes * PX_PER_MINUTE,
                           height:
@@ -909,7 +914,7 @@ export function Timeline({
                             PX_PER_MINUTE,
                         }}
                       >
-                        <span className="absolute left-1.5 top-1 rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white shadow-sm">
+                        <span className="absolute left-1.5 top-1 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white shadow-sm">
                           {timeOfMinutes(selectedRange.startMinutes)} –{" "}
                           {timeOfMinutes(selectedRange.endMinutes)} ·{" "}
                           {selectedRange.endMinutes -
@@ -1061,6 +1066,25 @@ export function Timeline({
                             </div>
                           </MotionCollapse>
                           <div className="mt-2 flex items-center gap-2 border-y border-line py-2">
+                            <DurationSelect
+                              compact
+                              ariaLabel="持续时间"
+                              className="shrink-0"
+                              value={quickCreate.duration}
+                              onChange={(duration) => {
+                                if (duration === null) return;
+                                if (duration > LAST_VALID_MINUTE) {
+                                  setQuickCreateError("持续时间需在当天时间范围内。");
+                                  return;
+                                }
+                                setQuickCreateError(null);
+                                setQuickCreate({
+                                  ...quickCreate,
+                                  duration,
+                                  minutes: Math.min(quickCreate.minutes, LAST_VALID_MINUTE - duration),
+                                });
+                              }}
+                            />
                             <TimeInput aria-label="开始时间"
                               className="shrink-0 [&_button[data-picker-trigger]]:h-8 [&_button[data-picker-trigger]]:w-auto [&_button[data-picker-trigger]]:justify-start [&_button[data-picker-trigger]]:border-transparent [&_button[data-picker-trigger]]:bg-transparent [&_button[data-picker-trigger]]:shadow-none [&_button[data-picker-trigger]]:hover:bg-surface-2"
                               value={timeOfMinutes(quickCreate.minutes)}
@@ -1100,9 +1124,6 @@ export function Timeline({
                           </div>
                           {quickCreate.showDetails ? null : (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-ink-muted">
-                                {quickCreate.duration} 分钟
-                              </span>
                               <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent-strong">
                                 {QUICK_CREATE_KIND_LABELS[quickCreate.kind]}
                               </span>
@@ -1132,15 +1153,6 @@ export function Timeline({
                               ]} />
                           </div>
                           <div className="mt-2 grid grid-cols-2 gap-2">
-                            <DurationSelect
-                              compact
-                              ariaLabel="持续时间"
-                              value={quickCreate.duration}
-                              onChange={(duration) => {
-                                const nextDuration = duration ?? 60;
-                                setQuickCreate({ ...quickCreate, duration: nextDuration, minutes: Math.max(0, Math.min(quickCreate.minutes, LAST_VALID_MINUTE - nextDuration)) });
-                              }}
-                            />
                             <Select
                               compact
                               ariaLabel="日程类型"
@@ -1336,7 +1348,7 @@ function CarryoverItem({
         listeners?.onPointerDown?.(event);
       }}
       onClick={onSelect}
-      className={`group flex cursor-grab items-center gap-2 rounded-lg border border-line/70 bg-surface px-2 py-1.5 text-xs text-ink shadow-[0_1px_2px_rgba(34,35,32,0.04)] transition-[border-color,background-color,box-shadow,opacity] hover:border-line-strong hover:bg-surface-2 active:cursor-grabbing ${
+      className={`group flex cursor-grab items-center gap-2 rounded-lg border border-line/70 bg-surface px-2 py-1.5 text-xs text-ink shadow-[0_1px_2px_var(--shadow-drop-04)] transition-[border-color,background-color,box-shadow,opacity] hover:border-line-strong hover:bg-surface-2 active:cursor-grabbing ${
         isDragging ? "opacity-50" : ""
       }`}
     >
@@ -1349,7 +1361,7 @@ function CarryoverItem({
           e.stopPropagation();
           onComplete();
         }}
-        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-faint outline-none transition-[color,background-color,box-shadow] hover:bg-surface-2 hover:text-ink-muted focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.16)]"
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-faint outline-none transition-[color,background-color,box-shadow] hover:bg-surface-2 hover:text-ink-muted focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)]"
       >
         <Circle className="h-4 w-4" strokeWidth={1.8} />
       </button>

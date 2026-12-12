@@ -34,8 +34,9 @@ export const DateTimeInput = forwardRef<HTMLButtonElement, DateTimeInputProps>(
           placeholder={props.placeholder ?? "选择日期和时间"} className="min-h-10"
           title="打开日期时间选择" aria-expanded={open} onClick={() => {
             if (!open) {
-              setPanel("date");
-              setDate(value.split("T")[0]);
+              const currentDate = value.split("T")[0];
+              setDate(currentDate);
+              setPanel(currentDate ? "time" : "date");
             }
             setOpen(!open);
           }} icon={<CalendarClock className="h-3.5 w-3.5" />} />

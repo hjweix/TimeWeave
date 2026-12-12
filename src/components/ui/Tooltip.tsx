@@ -14,7 +14,7 @@ export const TooltipContent = forwardRef<
     <TooltipPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
-      className={cn("z-[170] max-w-72 rounded-lg bg-ink px-2.5 py-1.5 text-xs leading-5 text-white shadow-xl", className)}
+      className={cn("z-[170] max-w-72 rounded-lg bg-ink px-2.5 py-1.5 text-xs leading-5 text-surface shadow-xl", className)}
       {...props}
     />
   </TooltipPrimitive.Portal>

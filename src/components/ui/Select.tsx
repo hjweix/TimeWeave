@@ -101,7 +101,7 @@ export function Select({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-ink shadow-[0_1px_2px_rgba(34,35,32,0.04)] outline-none transition-[border-color,box-shadow,background-color] hover:border-line-strong focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.12)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[state=open]:border-accent data-[state=open]:shadow-[0_0_0_3px_rgba(82,102,199,0.12)]",
+          "flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-ink shadow-[0_1px_2px_var(--shadow-drop-04)] outline-none transition-[border-color,box-shadow,background-color] hover:border-line-strong focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--ring-accent-12)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[state=open]:border-accent data-[state=open]:shadow-[0_0_0_3px_var(--ring-accent-12)]",
           compact ? "h-8 rounded-md px-2 text-xs" : "h-10",
           className,
         )}
@@ -138,7 +138,7 @@ export function Select({
             selectValue(nextValue);
             setOpen(false);
           }}
-          className={cn("tw-floating-surface z-[140] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-surface p-1.5 text-ink shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_16px_42px_rgba(34,35,32,0.16)]", contentClassName)}
+          className={cn("tw-floating-surface z-[140] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-surface p-1.5 text-ink shadow-[0_0_0_1px_var(--hairline-08),0_16px_42px_var(--shadow-drop-16)]", contentClassName)}
         >
           <SelectPrimitive.ScrollUpButton className="flex h-7 items-center justify-center text-ink-faint">
             <ChevronUp className="h-4 w-4" />

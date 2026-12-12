@@ -135,7 +135,7 @@ export function BlockCard({
                       onToggleCompleted?.();
                     }}
                     onContextMenu={(e) => e.stopPropagation()}
-                    className={`relative flex h-4 w-4 shrink-0 items-center justify-center rounded-full outline-none after:absolute after:-inset-3 after:content-[''] transition-[color,background-color,box-shadow] focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.16)] ${
+                    className={`relative flex h-4 w-4 shrink-0 items-center justify-center rounded-full outline-none after:absolute after:-inset-3 after:content-[''] transition-[color,background-color,box-shadow] focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)] ${
                       executed ? "bg-success/15 text-success" : "text-ink-faint hover:bg-surface-2 hover:text-ink-muted"
                     }`}
                   >

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TimeBlock } from "../types";
 import { dateTimeFromMinutes, dateOfDateTime, durationMinutes, minutesOfDateTime } from "../lib/time";
+import { recordTimelineDiagnostic, timelinePointerSurface } from "../lib/timelineDiagnostics";
 import {
   canStartPointerDrag,
   LAST_VALID_MINUTE,
@@ -68,9 +69,10 @@ export function useTimelineBlockInteraction({
   const [dragInsertTarget, setDragInsertTarget] = useState<string | null>(null);
   const activePointer = useRef<{ id: number; captureTarget: HTMLElement } | null>(null);
 
-  const cancelBlockInteraction = useCallback(() => {
+  const cancelBlockInteraction = useCallback((reason: string) => {
     const pointer = activePointer.current;
     if (!pointer) return;
+    recordTimelineDiagnostic("drag.cancel", { reason, pointerId: pointer.id });
     activePointer.current = null;
     if (pointer.captureTarget.hasPointerCapture(pointer.id)) {
       pointer.captureTarget.releasePointerCapture(pointer.id);
@@ -83,7 +85,7 @@ export function useTimelineBlockInteraction({
     function handleReleasedMouse(event: PointerEvent) {
       if (activePointer.current?.id === event.pointerId
         && event.pointerType === "mouse" && (event.buttons & 1) === 0) {
-        cancelBlockInteraction();
+        cancelBlockInteraction("mouse-button-released");
       }
     }
 
@@ -92,7 +94,7 @@ export function useTimelineBlockInteraction({
       // A cross-date move hands capture from the card to the grid.
       if (pointer?.id === event.pointerId
         && (pointer.captureTarget === event.target || !pointer.captureTarget.isConnected)) {
-        cancelBlockInteraction();
+        cancelBlockInteraction("lost-pointer-capture");
       }
     }
 
@@ -106,11 +108,20 @@ export function useTimelineBlockInteraction({
   }, [cancelBlockInteraction]);
 
   function startBlockInteraction(e: React.PointerEvent, block: TimeBlock, kind: TimelineBlockDragState["kind"]) {
-    if (activePointer.current || drag || !canStartPointerDrag(e.button, e.isPrimary)) return;
+    if (!canStartPointerDrag(e.button, e.isPrimary)) return;
+    if (activePointer.current || drag) {
+      recordTimelineDiagnostic("drag.blocked", {
+        kind,
+        pointerId: e.pointerId,
+        reason: activePointer.current ? "pointer-active" : "preview-active",
+      });
+      return;
+    }
     e.preventDefault();
     const captureTarget = e.currentTarget as HTMLElement;
     captureTarget.setPointerCapture(e.pointerId);
     activePointer.current = { id: e.pointerId, captureTarget };
+    recordTimelineDiagnostic("drag.start", { kind, pointerId: e.pointerId });
     setDrag({
       kind,
       blockId: block.id,
@@ -149,6 +160,7 @@ export function useTimelineBlockInteraction({
         if (grid && pointer.captureTarget !== grid) {
           grid.setPointerCapture(pointer.id);
           pointer.captureTarget = grid;
+          recordTimelineDiagnostic("drag.capture-transfer", { pointerId: pointer.id, target: timelinePointerSurface(grid) });
         }
       }
       const hasMoved = drag.hasMoved || delta !== 0 || targetDate !== drag.targetDate;
@@ -203,7 +215,7 @@ export function useTimelineBlockInteraction({
   async function handlePointerUp(e: React.PointerEvent) {
     if (activePointer.current?.id !== e.pointerId) return;
     if (!drag || !drag.hasMoved) {
-      cancelBlockInteraction();
+      cancelBlockInteraction("released-without-change");
       return;
     }
     // Keep the preview while saving, but stop accepting pointer events immediately.
@@ -211,6 +223,8 @@ export function useTimelineBlockInteraction({
     onCommitStart();
     const newStart = dateTimeFromMinutes(drag.targetDate, drag.startMinutes);
     const newEnd = dateTimeFromMinutes(drag.targetDate, drag.endMinutes);
+    const action = drag.kind === "move" && dragInsertTarget ? "insert" : drag.kind;
+    recordTimelineDiagnostic("drag.save.start", { action, pointerId: e.pointerId });
     try {
       if (drag.kind === "move") {
         if (dragInsertTarget) {
@@ -221,7 +235,9 @@ export function useTimelineBlockInteraction({
       } else {
         await resizeTimeBlock({ id: drag.blockId, newEnd });
       }
+      recordTimelineDiagnostic("drag.save.result", { action, pointerId: e.pointerId, ok: true });
     } catch (error) {
+      recordTimelineDiagnostic("drag.save.result", { action, pointerId: e.pointerId, ok: false });
       console.error("drag commit failed", error);
       onInteractionError(error);
     } finally {

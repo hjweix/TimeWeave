@@ -68,7 +68,7 @@ export function DurationSelect({
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => setOpen((current) => !current)}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-ink shadow-[0_1px_2px_rgba(34,35,32,0.04)] outline-none transition-[border-color,box-shadow,background-color] hover:border-line-strong focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.12)] disabled:cursor-not-allowed disabled:opacity-50",
+          "flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-ink shadow-[0_1px_2px_var(--shadow-drop-04)] outline-none transition-[border-color,box-shadow,background-color] hover:border-line-strong focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--ring-accent-12)] disabled:cursor-not-allowed disabled:opacity-50",
           compact ? "h-8 rounded-md px-2 text-xs" : "h-10",
         )}
       >
@@ -152,7 +152,7 @@ function DurationOption({
       onClick={onSelect}
       onPointerDown={(event) => event.stopPropagation()}
       className={cn(
-        "flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-sm outline-none transition-[color,background-color] hover:bg-surface-2 focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.16)]",
+        "flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-sm outline-none transition-[color,background-color] hover:bg-surface-2 focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)]",
         active ? "bg-accent/10 text-accent" : "text-ink",
       )}
     >

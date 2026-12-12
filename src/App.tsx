@@ -58,6 +58,7 @@ import { useWorkspaceDragDrop } from "./hooks/useWorkspaceDragDrop";
 import { useTaskInspector } from "./hooks/useTaskInspector";
 import { useSchedulePreviewCoordinator } from "./hooks/useSchedulePreviewCoordinator";
 import { clampInspectorWidth, DEFAULT_INSPECTOR_WIDTH } from "./components/InspectorResizeHandle";
+import { useThemePreference } from "./lib/theme";
 
 type View = "timeline" | "review" | "settings";
 type GridMode = "day" | "3day" | "week" | "month";
@@ -594,6 +595,7 @@ function ViewLoading() {
 
 export default function App() {
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const { resolved: resolvedTheme } = useThemePreference();
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -612,6 +614,7 @@ export default function App() {
       <Toaster
         position="bottom-center"
         closeButton
+        theme={resolvedTheme}
         toastOptions={{
           classNames: {
             toast: "!rounded-xl !border-line !bg-surface !text-ink !shadow-xl",

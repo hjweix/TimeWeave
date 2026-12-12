@@ -84,7 +84,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
           tabIndex={-1}
           disabled={!canDecrease}
           onClick={() => stepBy(-1)}
-          className="flex h-10 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted outline-none transition-[color,border-color,background-color] hover:border-line-strong hover:text-ink focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.16)] disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-10 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted outline-none transition-[color,border-color,background-color] hover:border-line-strong hover:text-ink focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -119,7 +119,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
           tabIndex={-1}
           disabled={!canIncrease}
           onClick={() => stepBy(1)}
-          className="flex h-10 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted outline-none transition-[color,border-color,background-color] hover:border-line-strong hover:text-ink focus-visible:shadow-[0_0_0_3px_rgba(82,102,199,0.16)] disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-10 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted outline-none transition-[color,border-color,background-color] hover:border-line-strong hover:text-ink focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>

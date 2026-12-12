@@ -84,7 +84,7 @@ export function MarkdownEditor(props: {
   const { value, onChange, placeholder = "用 Markdown 记录目标、清单和上下文…", resetKey, compact = false, className, onRegisterMarkdownReader } = props;
   return (
     <div className={cn(
-      "milkdown-editor-shell overflow-y-auto rounded-xl bg-bg shadow-[0_0_0_1px_rgba(34,35,32,0.08)]",
+      "milkdown-editor-shell overflow-y-auto rounded-xl bg-bg shadow-[0_0_0_1px_var(--hairline-08)]",
       compact ? "min-h-[180px] max-h-[240px]" : "min-h-[460px]",
       className,
     )} data-compact={compact ? "true" : "false"}>

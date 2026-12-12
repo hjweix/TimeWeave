@@ -15,7 +15,7 @@ export const ContextMenuContent = forwardRef<
     <ContextMenuPrimitive.Content
       ref={ref}
       className={cn(
-        "tw-floating-surface z-[150] min-w-48 rounded-xl bg-surface p-1.5 text-sm text-ink shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_16px_42px_rgba(34,35,32,0.17)] outline-none",
+        "tw-floating-surface z-[150] min-w-48 rounded-xl bg-surface p-1.5 text-sm text-ink shadow-[0_0_0_1px_var(--hairline-08),0_16px_42px_var(--shadow-drop-17)] outline-none",
         className,
       )}
       {...props}
@@ -70,7 +70,7 @@ export const ContextMenuSubContent = forwardRef<
   <ContextMenuPrimitive.Portal>
     <ContextMenuPrimitive.SubContent
       ref={ref}
-      className={cn("tw-floating-surface z-[160] min-w-40 rounded-xl bg-surface p-1.5 text-sm shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_14px_36px_rgba(34,35,32,0.16)] outline-none", className)}
+      className={cn("tw-floating-surface z-[160] min-w-40 rounded-xl bg-surface p-1.5 text-sm shadow-[0_0_0_1px_var(--hairline-08),0_14px_36px_var(--shadow-drop-16)] outline-none", className)}
       {...props}
     />
   </ContextMenuPrimitive.Portal>

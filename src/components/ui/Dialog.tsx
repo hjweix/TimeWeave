@@ -50,7 +50,7 @@ export function Dialog({
                 key="dialog-content"
                 data-motion-dialog
                 className={cn(
-                  "fixed left-1/2 top-1/2 z-[140] flex h-[min(620px,calc(100dvh-72px))] w-[min(800px,calc(100vw-32px))] flex-col overflow-visible rounded-2xl bg-surface text-ink shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_24px_80px_rgba(34,35,32,0.24)] outline-none data-[state=closed]:pointer-events-none",
+                  "fixed left-1/2 top-1/2 z-[140] flex h-[min(620px,calc(100dvh-72px))] w-[min(800px,calc(100vw-32px))] flex-col overflow-visible rounded-2xl bg-surface text-ink shadow-[0_0_0_1px_var(--hairline-08),0_24px_80px_var(--shadow-drop-24)] outline-none data-[state=closed]:pointer-events-none",
                   className,
                 )}
                 variants={reduceMotion ? reducedDialogVariants : dialogVariants}

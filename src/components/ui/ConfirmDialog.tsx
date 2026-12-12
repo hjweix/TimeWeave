@@ -43,7 +43,7 @@ export function ConfirmDialog({
               <motion.div
                 key="confirm-content"
                 data-motion-dialog
-                className="fixed left-1/2 top-1/2 z-[190] w-[min(420px,calc(100vw-32px))] rounded-2xl bg-surface p-5 text-ink shadow-[0_0_0_1px_rgba(34,35,32,0.08),0_24px_80px_rgba(34,35,32,0.24)] outline-none data-[state=closed]:pointer-events-none"
+                className="fixed left-1/2 top-1/2 z-[190] w-[min(420px,calc(100vw-32px))] rounded-2xl bg-surface p-5 text-ink shadow-[0_0_0_1px_var(--hairline-08),0_24px_80px_var(--shadow-drop-24)] outline-none data-[state=closed]:pointer-events-none"
                 variants={reduceMotion ? reducedDialogVariants : dialogVariants}
                 initial="hidden"
                 animate="visible"
