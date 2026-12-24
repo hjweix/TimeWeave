@@ -55,6 +55,7 @@ import { QueryErrorState } from "./components/ui/QueryErrorState";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { useWorkspaceDragDrop } from "./hooks/useWorkspaceDragDrop";
 import { useTaskInspector } from "./hooks/useTaskInspector";
+import { useAppUpdates } from "./hooks/useAppUpdates";
 import { useSchedulePreviewCoordinator } from "./hooks/useSchedulePreviewCoordinator";
 import { clampInspectorWidth, DEFAULT_INSPECTOR_WIDTH } from "./components/InspectorResizeHandle";
 import { useThemePreference } from "./lib/theme";
@@ -253,9 +254,13 @@ function AppShell({
     }
   }
 
-  async function openSettings() {
+  const [updateRequest, setUpdateRequest] = useState(0);
+  const updates = useAppUpdates(() => void openSettings(true));
+
+  async function openSettings(showUpdates = false) {
     try {
       await draftFlusherRef.current?.();
+      setUpdateRequest(previous => showUpdates ? previous + 1 : 0);
       setView("settings");
     } catch (error) {
       toast.error("任务草稿保存失败，暂未打开设置", {
@@ -406,6 +411,8 @@ function AppShell({
         <div data-agent-panel-room className="flex min-h-0 flex-1">
           <Suspense fallback={<ViewLoading />}>
             <Settings
+              updates={updates}
+              updateRequest={updateRequest}
               onBack={() => setView("timeline")}
               onPrepareForRestore={async () => {
                 await draftFlusherRef.current?.();

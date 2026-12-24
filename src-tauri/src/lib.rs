@@ -34,6 +34,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // The macOS updater replaces the enclosing bundle. Never let a
+            // standalone development binary target its build directory.
+            #[cfg(target_os = "macos")]
+            if std::env::current_exe()?
+                .parent()
+                .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
+            {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             let database = Database::open(app.handle())?;
             let agent_sessions = agent_sessions::AgentSessionStore::open(
                 &database.path().with_file_name("agent-sessions.db"),

@@ -1,8 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TimeWeave",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.hjw.timeweave",
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFDMEY4NjBCRTM4NEM0ODkKUldTSnhJVGpDNFlQckFrTEtwejRISnFyK1N4ODFtSUFzZ2g1bVh2cDIyNlZ2UDBSUXpXRG5nQ2kK",
+      "endpoints": ["https://github.com/hjweix/TimeWeave/releases/latest/download/latest.json"]
+    }
+  },
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",

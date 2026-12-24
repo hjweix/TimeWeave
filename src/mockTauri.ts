@@ -33,6 +33,15 @@ export function installTauriMock() {
             failure.remaining--;
             throw new Error(failure.message ?? "模拟读取失败");
         }
+        if (command === "plugin:updater|check") return global.__TIMEWEAVE_MOCK_UPDATE__ ?? null;
+        if (command === "plugin:updater|download") {
+            args.onEvent.onmessage({ event: "Started", data: { contentLength: 100 } });
+            args.onEvent.onmessage({ event: "Progress", data: { chunkLength: 50 } });
+            await new Promise(resolve => setTimeout(resolve, 500));
+            args.onEvent.onmessage({ event: "Finished" });
+            return 2;
+        }
+        if (command === "plugin:updater|install" || command === "plugin:process|restart") return;
         const result = domain.invoke(command, args);
         persist();
         return result;
