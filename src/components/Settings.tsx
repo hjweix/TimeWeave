@@ -29,6 +29,9 @@ import { ShortcutList } from "./ShortcutHelp";
 import { cn } from "../lib/cn";
 import { useThemePreference, type ThemePreference } from "../lib/theme";
 import { TimelineDiagnosticsSettings } from "./TimelineDiagnosticsSettings";
+import { RefreshCw } from "lucide-react";
+import { UpdateSettings } from "./UpdateSettings";
+import type { AppUpdates } from "../hooks/useAppUpdates";
 
 const settingsPages = [
   { id: "defaults", label: "日程", icon: CalendarDays },
@@ -37,6 +40,7 @@ const settingsPages = [
   { id: "agent", label: "Agent 模型", icon: Bot },
   { id: "shortcuts", label: "快捷键", icon: Keyboard },
   { id: "menubar", label: "菜单栏", icon: PanelTop },
+  { id: "updates", label: "软件更新", icon: RefreshCw },
 ] as const;
 
 const settingsRow = "flex flex-wrap items-center justify-between gap-3 border-t border-line py-3";
@@ -62,10 +66,14 @@ function SettingsBody({ children }: { children: React.ReactNode }) {
 }
 
 export function Settings({
+  updates,
+  updateRequest,
   onBack,
   onPrepareForRestore,
 }: {
   onBack: () => void;
+  updates: AppUpdates;
+  updateRequest: number;
   onPrepareForRestore: () => Promise<void>;
 }) {
   const preferences = useAppPreferences();
@@ -80,6 +88,12 @@ export function Settings({
   const backupPicker = useRef<HTMLInputElement>(null);
   const sectionScrollRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<(typeof settingsPages)[number]["id"]>("defaults");
+  useEffect(() => {
+    if (updateRequest) {
+      setPage("updates");
+      if (sectionScrollRef.current) sectionScrollRef.current.scrollTop = 0;
+    }
+  }, [updateRequest]);
   const [backupFeedback, setBackupFeedback] = useState<{ error?: boolean; message: string } | null>(null);
   const [agentSaveStatus, setAgentSaveStatus] = useState<{ error?: boolean; message: string } | null>(null);
   const [restoreFeedback, setRestoreFeedback] = useState<string | null>(null);
@@ -485,6 +499,7 @@ export function Settings({
             >
               <Icon size={16} className="shrink-0" aria-hidden="true" />
               <span>{label}</span>
+              {id === "updates" && updates.version && <span aria-label="有可用更新" className="ml-auto size-2 rounded-full bg-accent" />}
               {dirty && <><span aria-hidden="true" className="ml-auto size-1.5 shrink-0 rounded-full bg-accent" /><span className="sr-only">有未保存更改</span></>}
             </button>
           );
@@ -495,6 +510,7 @@ export function Settings({
       <div ref={sectionScrollRef} role="region" aria-labelledby="settings-page-title" className="min-w-0 flex-1 overflow-y-auto bg-surface">
         <div className="max-w-[820px] px-4 py-6 sm:px-8 sm:py-8">
         <h2 id="settings-page-title" className="mb-6 text-2xl font-semibold text-ink">{settingsPages.find(({ id }) => id === page)?.label}</h2>
+        {page === "updates" && <UpdateSettings updates={updates} blocked={hasUnsavedSettings || updatePreferences.isPending || restoreDatabase.isPending || syncNow.isPending} />}
         {page === "defaults" && <section id="settings-defaults">
           <div className="mb-4">
             <h3 className="text-sm font-semibold text-ink">新建日程默认值</h3>
