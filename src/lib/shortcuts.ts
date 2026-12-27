@@ -20,6 +20,7 @@
 export type ShortcutId =
   | "new-task"
   | "search"
+  | "command-palette"
   | "agent-panel"
   | "toggle-settings"
   | "undo"
@@ -63,6 +64,7 @@ export interface ShortcutDefinition {
 export const SHORTCUTS: ShortcutDefinition[] = [
   { id: "new-task", label: "新建任务（仅日程视图）", group: "通用", chord: "mod+n", scope: "timeline" },
   { id: "search", label: "搜索任务或日程", group: "通用", chord: "mod+f", scope: "timeline" },
+  { id: "command-palette", label: "打开命令面板", group: "通用", chord: "mod+shift+p", scope: "timeline" },
   { id: "agent-panel", label: "打开 / 关闭日程 Agent", group: "通用", chord: "mod+k", scope: "global" },
   { id: "toggle-settings", label: "打开设置 / 返回日程", group: "通用", chord: "mod+,", scope: "global" },
   { id: "undo", label: "撤销上次操作", group: "通用", chord: "mod+z", scope: "global", textScoped: true },

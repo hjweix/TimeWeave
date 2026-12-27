@@ -22,7 +22,7 @@ export const TimeInput = forwardRef<HTMLButtonElement, TimeInputProps>(
         <FieldPickerButton {...props} ref={ref} value={value} placeholder={props.placeholder ?? "选择时间"}
           title="打开时间选择" aria-expanded={open} onClick={() => setOpen(!open)}
           icon={<Clock3 className="h-3.5 w-3.5" />} />
-        <PickerPanel open={open} onOpenChange={setOpen} triggerRef={triggerRef} label="选择时间" className="w-[190px] p-2">
+        <PickerPanel open={open} onOpenChange={setOpen} triggerRef={triggerRef} label="选择时间" className="w-[284px] p-3">
           <TimePickerPanel value={value} min={min} max={max} onSelect={(next) => {
             if (next !== value) onValueChange(next);
             setOpen(false);

@@ -22,6 +22,7 @@ function computeDrop(
   clientY: number,
   dates: string[],
   durationMinutes: number,
+  pixelsPerMinute: number,
 ): { date: string; minutes: number } | null {
   const grid = document.querySelector<HTMLElement>("[data-timeline-grid]");
   if (!grid) return null;
@@ -30,7 +31,7 @@ function computeDrop(
   if (viewport && (clientY < viewport.top || clientY >= viewport.bottom || clientX < viewport.left || clientX >= viewport.right)) return null;
   const gridRect = grid.getBoundingClientRect();
   const y = clientY - gridRect.top;
-  const rawMinutes = Math.round(y / PX_PER_MINUTE / DRAG_SNAP_MINUTES) * DRAG_SNAP_MINUTES;
+  const rawMinutes = Math.round(y / pixelsPerMinute / DRAG_SNAP_MINUTES) * DRAG_SNAP_MINUTES;
   if (rawMinutes < 0 || rawMinutes > LAST_VALID_MINUTE) return null;
   const minutes = Math.min(rawMinutes, LAST_VALID_MINUTE - durationMinutes);
   const columns = Array.from(document.querySelectorAll<HTMLElement>("[data-day-column]"));
@@ -42,6 +43,7 @@ function computeDrop(
 }
 
 export function useWorkspaceDragDrop({
+  pixelsPerMinute = PX_PER_MINUTE,
   dates,
   tasks,
   pointerRef,
@@ -50,6 +52,7 @@ export function useWorkspaceDragDrop({
   reorderInboxTasks,
   updateTaskPriority,
 }: {
+  pixelsPerMinute?: number;
   dates: string[];
   tasks: Task[];
   pointerRef: RefObject<{ clientX: number; clientY: number } | null>;
@@ -61,12 +64,13 @@ export function useWorkspaceDragDrop({
   const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
   const [draggedTask, setDraggedTask] = useState<Task | null>(null);
   const [dragAnnouncement, setDragAnnouncement] = useState("");
-  const workspaceDragRef = useRef<{ durationMinutes: number } | null>(null);
+  const workspaceDragRef = useRef<{ durationMinutes: number; pixelsPerMinute: number } | null>(null);
 
   function dropForPointer(durationMinutes: number): PendingDrop | null {
+    if (workspaceDragRef.current?.pixelsPerMinute !== pixelsPerMinute) return null;
     const pointer = pointerRef.current;
     if (!pointer) return null;
-    const drop = computeDrop(pointer.clientX, pointer.clientY, dates, durationMinutes);
+    const drop = computeDrop(pointer.clientX, pointer.clientY, dates, durationMinutes, pixelsPerMinute);
     return drop ? { ...drop, durationMinutes } : null;
   }
 
@@ -75,9 +79,9 @@ export function useWorkspaceDragDrop({
     const data = event.active.data.current;
     const zone = data?.zone;
     workspaceDragRef.current = zone === "carryover"
-      ? { durationMinutes: (data?.durationMinutes as number | undefined) ?? 60 }
+      ? { durationMinutes: (data?.durationMinutes as number | undefined) ?? 60, pixelsPerMinute }
       : zone === "inbox"
-        ? { durationMinutes: 60 }
+        ? { durationMinutes: 60, pixelsPerMinute }
         : null;
     if (!data?.taskId || !data.taskTitle) return;
     setDraggedTask({ id: data.taskId as string, title: data.taskTitle as string } as Task);

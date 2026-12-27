@@ -65,16 +65,22 @@ function SettingsBody({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+import { defaultWorkspacePreferences, workspaceViews, type WorkspacePreferences, type WorkspaceView } from "../lib/workspacePreferences";
+
 export function Settings({
   updates,
   updateRequest,
   onBack,
   onPrepareForRestore,
+  workspacePreferences,
+  onWorkspacePreferencesChange,
 }: {
   onBack: () => void;
   updates: AppUpdates;
   updateRequest: number;
   onPrepareForRestore: () => Promise<void>;
+  workspacePreferences: WorkspacePreferences;
+  onWorkspacePreferencesChange: (next: WorkspacePreferences) => void;
 }) {
   const preferences = useAppPreferences();
   const updatePreferences = useUpdateAppPreferences();
@@ -430,7 +436,7 @@ export function Settings({
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
         <Button size="sm" onClick={saveAgent} disabled={!saved || updatePreferences.isPending}>{updatePreferences.isPending ? "保存中…" : "保存 Agent 设置"}</Button>
         <Button size="sm" variant="outline" onClick={testConnection} disabled={isTestingConnection} aria-busy={isTestingConnection} className={testStatus?.kind === "success" ? "text-success shadow-[0_0_0_1px_var(--hairline-success),0_1px_2px_var(--shadow-drop-05)]" : undefined}>
-          {isTestingConnection ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+          {isTestingConnection ? <LoaderCircle className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : null}
           {!isTestingConnection && testStatus?.kind === "success" ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : null}
           <span aria-live="polite">{isTestingConnection ? "正在测试…" : testStatus?.kind === "success" ? "连接成功" : "测试连接和日程工具"}</span>
         </Button>
@@ -560,6 +566,32 @@ export function Settings({
               onValueChange={setThemePreference}
               options={appearanceOptions}
             />
+          </div>
+          <h3 className="mb-2 mt-6 text-sm font-semibold text-ink">工作区</h3>
+          <label className={settingsRow}>
+            <span className="text-sm">默认日历视图</span>
+            <select className="rounded-md border border-line bg-surface px-2 py-1"
+              value={workspacePreferences.defaultView}
+              onChange={(event) => onWorkspacePreferencesChange({ ...workspacePreferences, defaultView: event.target.value as WorkspaceView })}>
+              {Object.entries(workspaceViews).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className={settingsRow}>
+            <span className="text-sm">启动时展开任务侧栏</span>
+            <input type="checkbox" checked={workspacePreferences.sidebarOpen}
+              onChange={(event) => onWorkspacePreferencesChange({ ...workspacePreferences, sidebarOpen: event.target.checked })} />
+          </label>
+          <label className={settingsRow}>
+            <span className="text-sm">Agent 面板布局</span>
+            <select className="rounded-md border border-line bg-surface px-2 py-1"
+              value={workspacePreferences.agentLayout}
+              onChange={(event) => onWorkspacePreferencesChange({ ...workspacePreferences, agentLayout: event.target.value === "rail" ? "rail" : "overlay" })}>
+              <option value="overlay">独立浮层</option>
+              <option value="rail">宽窗共用右栏</option>
+            </select>
+          </label>
+          <div className="mt-3 flex justify-end">
+            <Button variant="ghost" size="sm" onClick={() => onWorkspacePreferencesChange(defaultWorkspacePreferences)}>恢复工作区默认值</Button>
           </div>
         </section>}
 

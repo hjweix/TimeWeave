@@ -49,6 +49,7 @@ function findInsertTarget(blocks: TimeBlock[], blockId: string, start: number, e
 }
 
 export function useTimelineBlockInteraction({
+  pixelsPerMinute = PX_PER_MINUTE,
   blocks,
   visibleBlocks,
   moveTimeBlock,
@@ -56,7 +57,9 @@ export function useTimelineBlockInteraction({
   insertTimeBlock,
   onInteractionError,
   onCommitStart,
+  onTapBlock,
 }: {
+  pixelsPerMinute?: number;
   blocks: TimeBlock[];
   visibleBlocks: TimeBlock[];
   moveTimeBlock: (input: MoveInput) => Promise<unknown>;
@@ -64,6 +67,7 @@ export function useTimelineBlockInteraction({
   insertTimeBlock: (input: InsertInput) => Promise<unknown>;
   onInteractionError: (error: unknown) => void;
   onCommitStart: () => void;
+  onTapBlock?: (blockId: string, trigger: HTMLElement) => void;
 }) {
   const [drag, setDrag] = useState<TimelineBlockDragState | null>(null);
   const [dragInsertTarget, setDragInsertTarget] = useState<string | null>(null);
@@ -159,7 +163,7 @@ export function useTimelineBlockInteraction({
     insertTargetId: string | null;
   } {
     // 指针位移按分钟计算，再尝试贴齐相邻时间块。
-    const delta = Math.round((e.clientY - drag.pointerStartY) / PX_PER_MINUTE);
+    const delta = Math.round((e.clientY - drag.pointerStartY) / pixelsPerMinute);
 
     if (drag.kind === "move") {
       const duration = drag.originalEnd - drag.originalStart;
@@ -241,7 +245,12 @@ export function useTimelineBlockInteraction({
     // A fast release can reach WebKit before another pointermove or React render.
     const { preview: drag, insertTargetId } = previewAtPointer(pointer.preview, e);
     if (!drag.hasMoved) {
+      // The captured pointer can release without a native click (particularly
+      // in WebKit when a tall card's child, rather than its root, was hit).
+      // A stationary primary move gesture is an explicit selection, not a write.
+      const trigger = pointer.captureTarget;
       cancelBlockInteraction("released-without-change");
+      if (drag.kind === "move" && trigger.isConnected) onTapBlock?.(drag.blockId, trigger);
       return;
     }
     // Keep the preview while saving, but stop accepting pointer events immediately.

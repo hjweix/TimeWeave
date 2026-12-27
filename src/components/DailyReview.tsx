@@ -1,17 +1,134 @@
 import { useEffect, useRef, useState } from "react";
-import { useDailySummary } from "../hooks/useData";
+import { useApplyAgentSchedule, useDailySummary, usePrepareAgentSchedule, useUndoAgentSchedule } from "../hooks/useData";
 import { formatMinutes } from "../lib/time";
-import { formatDateHeading } from "../lib/time";
+import { addDays, formatDateHeading } from "../lib/time";
 import { Button } from "./ui/Button";
 import { MotionItem, Presence } from "./ui/MotionPresence";
 import { kindLabel } from "../lib/share";
 import { ShareCardView } from "./ShareCardView";
+import { NightLandscape } from "./NightLandscape";
 import { QueryErrorState } from "./ui/QueryErrorState";
+import { ViewStatus } from "./ui/ViewStatus";
 import { save } from "@tauri-apps/plugin-dialog";
 import { downloadDir } from "@tauri-apps/api/path";
 import { toast } from "sonner";
-import { dailyLogMarkdown } from "../lib/dailyLog";
+import { dailyLogMarkdown, landscapeMarkdown } from "../lib/dailyLog";
 import { invoke } from "@tauri-apps/api/core";
+import type { AgentScheduleChange, TimelineItem } from "../types";
+import { api } from "../api";
+import { Dialog, DialogDescription, DialogTitle } from "./ui/Dialog";
+import { WeeklyReview } from "./WeeklyReview";
+
+function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; date: string }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [offset, setOffset] = useState("1");
+  const [preview, setPreview] = useState(false);
+  const [operationId, setOperationId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const prepare = usePrepareAgentSchedule();
+  const apply = useApplyAgentSchedule();
+  const undo = useUndoAgentSchedule();
+  const busy = prepare.isPending || apply.isPending || undo.isPending;
+  const byInstance = new Map<string, TimelineItem[]>();
+  for (const item of timeline) {
+    if (item.status !== "planned" || (item.instanceStatus && item.instanceStatus !== "pending")) continue;
+    const id = item.instanceId ?? item.taskId;
+    const items = byInstance.get(id);
+    if (items) items.push(item);
+    else byInstance.set(id, [item]);
+  }
+
+  const days = Number(offset);
+  const shift = (stamp: string) => addDays(stamp.slice(0, 10), days) + stamp.slice(10);
+  const itemsToMove = selected.flatMap((id) => byInstance.get(id) ?? []);
+  const valid = Number.isInteger(days) && days >= 1 && days <= 365 && itemsToMove.length > 0 && itemsToMove.length <= 40;
+
+  async function confirm() {
+    if (!valid || busy) return;
+    setError("");
+    let proposalId: string | undefined;
+    try {
+      const latest = new Map((await api.getDailySummary(date)).timeline.map((item) => [item.id, item]));
+      if (itemsToMove.some((item) => {
+        const current = latest.get(item.id);
+        return current?.status !== "planned" || current.instanceStatus !== item.instanceStatus
+          || current.startAt !== item.startAt || current.endAt !== item.endAt;
+      })) {
+        throw new Error("所选安排已变化，请刷新复盘后重试。");
+      }
+      const changes: AgentScheduleChange[] = itemsToMove.map((item) => ({
+        type: "move", blockId: item.id, newStart: shift(item.startAt), newEnd: shift(item.endAt),
+      }));
+      proposalId = (await prepare.mutateAsync(changes)).id;
+      const result = await apply.mutateAsync(proposalId);
+      setOperationId(result.id);
+      setSelected([]);
+      setPreview(false);
+    } catch (cause) {
+      if (proposalId) void api.cancelAgentSchedule(proposalId).catch(() => undefined);
+      setError(cause instanceof Error ? cause.message : "顺延失败，请刷新复盘后重试。");
+    }
+  }
+
+  if (!byInstance.size && !operationId) return null;
+  return (
+    <section aria-labelledby="daily-review-unfinished-heading" className="mb-6">
+      <h2 id="daily-review-unfinished-heading" className="mb-3 text-base font-semibold text-ink">
+        未完成安排 <span className="ml-1 text-xs font-normal tabular-nums text-ink-muted">{byInstance.size} 项</span>
+      </h2>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        {[...byInstance].map(([id, items]) => (
+          <li key={id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5">
+            <label className="flex min-w-28 flex-1 items-center gap-2 break-words text-sm text-ink">
+              <input type="checkbox" checked={selected.includes(id)} disabled={busy}
+                onChange={() => setSelected((previous) => previous.includes(id) ? previous.filter((key) => key !== id) : [...previous, id])} />
+              {items[0].taskTitle}
+            </label>
+            <span className="text-xs tabular-nums text-ink-muted">
+              {items.map((item) => `${item.startAt.slice(11, 16)}–${item.endAt.slice(11, 16)}`).join(" · ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {byInstance.size > 0 && <div className="mt-3 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm">顺延天数
+          <input type="number" min={1} max={365} value={offset} disabled={busy}
+            onChange={(event) => setOffset(event.target.value)} className="w-20 rounded-md border border-line bg-surface px-2 py-1" />
+        </label>
+        <Button size="sm" disabled={!valid || busy} onClick={() => { setError(""); setPreview(true); }}>预览顺延</Button>
+        {itemsToMove.length > 40 && <span className="text-xs text-danger">每次最多顺延 40 个时间片段。</span>}
+      </div>}
+      {operationId && <div className="mt-2 flex items-center gap-2 text-sm" role="status">
+        安排已顺延
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+          setError("");
+          void undo.mutateAsync(operationId).then(() => setOperationId(null)).catch((cause) => {
+            setError(cause instanceof Error ? cause.message : "撤销失败，请检查安排是否已被修改。");
+          });
+        }}>撤销顺延</Button>
+      </div>}
+      {!preview && error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+      <Dialog open={preview} onOpenChange={(open) => { if (!busy) setPreview(open); }} className="h-auto max-h-[75dvh] w-[min(520px,calc(100vw-32px))]">
+        <header className="border-b border-line p-4">
+          <DialogTitle className="font-semibold">确认顺延</DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-ink-muted">
+            将 {date} 所选的未完成片段顺延 {days} 天，保留原时段。允许与现有安排重叠。
+          </DialogDescription>
+        </header>
+        <ul className="min-h-0 overflow-y-auto p-4 text-sm">
+          {valid && itemsToMove.map((item) => <li key={item.id} className="py-1">
+            {item.taskTitle} · {shift(item.startAt).slice(0, 16).replace("T", " ")} – {shift(item.endAt).slice(0, 16).replace("T", " ")}
+          </li>)}
+        </ul>
+        {error && <p role="alert" className="px-4 text-sm text-danger">{error}</p>}
+        <footer className="flex justify-end gap-2 border-t border-line p-4">
+          <Button variant="ghost" disabled={busy} onClick={() => setPreview(false)}>取消</Button>
+          <Button disabled={busy || !valid} onClick={() => void confirm()}>确认顺延</Button>
+        </footer>
+      </Dialog>
+    </section>
+  );
+}
 
 export function DailyReview({
   date,
@@ -28,6 +145,7 @@ export function DailyReview({
   const selectionDate = useRef<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [weekly, setWeekly] = useState(false);
 
   useEffect(() => {
     if (!data || data.date !== date) return;
@@ -42,7 +160,7 @@ export function DailyReview({
 
   const allSelected = !!data?.timeline.length && selectedItemIds.length === data.timeline.length;
 
-  async function exportMarkdown() {
+  async function exportMarkdown(copy: Parameters<typeof landscapeMarkdown>[0] | null) {
     if (!data || selectedItemIds.length === 0 || exporting) return;
     setExporting(true);
     try {
@@ -53,7 +171,7 @@ export function DailyReview({
       });
       if (!path) return;
       const selected = new Set(selectedItemIds);
-      const markdown = dailyLogMarkdown(date, data.timeline.filter((item) => selected.has(item.id)));
+      const markdown = copy ? landscapeMarkdown(copy) : dailyLogMarkdown(date, data.timeline.filter((item) => selected.has(item.id)));
       await invoke("save_markdown_file", { path, content: markdown });
       toast.success("Markdown 已导出", { description: path });
     } catch (error) {
@@ -67,11 +185,15 @@ export function DailyReview({
     setSelectedItemIds((current) => current.includes(id) ? current.filter((itemId) => itemId !== id) : [...current, id]);
   }
 
+  if (weekly) return <WeeklyReview date={date} onDateChange={onDateChange} onBack={() => setWeekly(false)}
+    onOpenDay={(day) => { onDateChange(day); setWeekly(false); }} />;
+
   return (
     <ShareCardView date={date} onDateChange={onDateChange} onBack={onBack} data={data}
       sharing={sharing} onSharingChange={setSharing}
+      onOpenWeek={() => setWeekly(true)}
       selectedItemIds={selectionDate.current === date ? selectedItemIds : null}>
-      <div>
+      {copy => <div>
         {summary.isError ? (
           <QueryErrorState
             message="复盘数据暂时无法加载。"
@@ -79,11 +201,11 @@ export function DailyReview({
             onRetry={() => summary.refetch()}
           />
         ) : summary.isLoading ? (
-          <div className="p-10 text-sm text-ink-faint">加载中…</div>
+          <ViewStatus loading className="min-h-40">加载中…</ViewStatus>
         ) : !data ? (
-          <div className="p-10 text-sm text-ink-faint">暂无数据</div>
+          <ViewStatus className="min-h-40">暂无数据</ViewStatus>
         ) : (
-          <div className="mx-auto max-w-3xl px-5 py-5 sm:px-8 sm:py-8">
+          <div className={`mx-auto max-w-3xl px-5 py-5 ${sharing ? "@[1100px]:px-8" : "sm:px-8 sm:py-7"}`}>
             {!sharing && <>
             <div className="mb-3">
               <div className="text-xs font-semibold uppercase tracking-[0.2em] text-ink-faint">
@@ -91,14 +213,29 @@ export function DailyReview({
               </div>
               <div className="mt-2 flex items-end justify-between">
                 <div>
-                  <div className="text-2xl font-semibold tracking-tight text-ink [text-wrap:balance]">
+                  <h1 className="text-2xl font-semibold tracking-tight text-ink [text-wrap:balance]">
                     {formatDateHeading(date)}
-                  </div>
+                  </h1>
                   <div className="mt-1 text-sm text-ink-muted">{data.insight}</div>
                 </div>
               </div>
             </div>
 
+            <figure className="mb-4 overflow-hidden rounded-2xl bg-[#112b37] text-[#d0e5df]">
+              <div className="h-40 [@media(max-height:680px)]:h-32"><NightLandscape summary={data} /></div>
+              <div aria-hidden="true" className="relative flex justify-between px-3 pb-2 text-[10px] tabular-nums opacity-75">
+                <span>00</span>
+                {["06","12","18"].map((hour,i) => <span key={hour} className="absolute -translate-x-1/2" style={{left: (i+1)*25+"%"}}>{hour}</span>)}
+                <span>24</span>
+              </div>
+              <figcaption className="flex flex-wrap justify-between gap-2 border-t border-white/10 px-4 py-3 text-xs tabular-nums">
+                <span>一日一画 · {data.scheduledItemCount ? "逐项合计 " + formatMinutes(data.scheduledDurationMinutes) : "空白日"}</span>
+                {data.scheduledItemCount > 0 && <span className="flex gap-4">
+                  <span className="text-[#86d4c5]">● 未完成</span>
+                  <span className="text-[#ffda8f]">● 已完成</span>
+                </span>}
+              </figcaption>
+            </figure>
             <section
               data-completion-summary
               aria-labelledby="daily-review-completion-heading"
@@ -178,13 +315,18 @@ export function DailyReview({
                     <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedItemIds([])} disabled={selectedItemIds.length === 0}>
                       清空
                     </Button>
-                    <Button type="button" size="xs" onClick={() => void exportMarkdown()} disabled={selectedItemIds.length === 0 || exporting}>
+                    <Button type="button" size="xs" onClick={() => void exportMarkdown(copy)} disabled={selectedItemIds.length === 0 || exporting}>
                       {exporting ? "导出中…" : "导出 MD"}
                     </Button>
                   </div>
                 )}
               </div>
-              {data.timeline.length > 0 && <p className="mb-2 text-[11px] text-ink-faint">导出包含所选任务的真实标题，保存为本机明文文件。</p>}
+              {selectedItemIds.length > 0 && <div className="mb-3 space-y-1 text-xs leading-5 text-ink-muted">
+                {copy ? <>
+                  <p>{copy.rows.length ? "图片和 MD 均显示时段，最多列出前 7 段。私密标题始终隐藏。" : "图片和 MD 仅展示日期和汇总，山形不对应真实时段。"}</p>
+                  <p>分享时长按所选安排计算，重叠时段只算一次。</p>
+                </> : <p>导出包含所选任务的真实标题，保存为本机明文文件。</p>}
+              </div>}
               {data.timeline.length > 0 && selectedItemIds.length === 0 && <p className="mb-2 text-[11px] text-ink-muted">至少选择一项安排</p>}
               {data.timeline.length === 0 ? (
                 <div className="notebook-card rounded-xl p-6 text-sm text-ink-faint">
@@ -203,17 +345,15 @@ export function DailyReview({
                       aria-label={`加入分享卡：${item.taskTitle}，${item.startAt.slice(11, 16)}–${item.endAt.slice(11, 16)}`}
                       aria-checked={selectedItemIds.includes(item.id)}
                       onClick={() => toggleItem(item.id)}
-                      className={`flex w-full items-center gap-3 border-b border-line/60 px-4 py-2.5 text-left outline-none transition-[background-color,opacity] last:border-0 focus-visible:bg-surface-2 ${selectedItemIds.includes(item.id) ? "" : "opacity-45"}`}
+                    className={`grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-3 text-left outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${selectedItemIds.includes(item.id) ? "" : "bg-surface-2/50"}`}
                     >
-                      <span className="w-24 shrink-0 font-mono text-xs text-ink-muted">
-                        {item.startAt.slice(11, 16)}–{item.endAt.slice(11, 16)}
-                      </span>
-                      <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-                      <span className="min-w-0 flex-1 truncate text-sm text-ink">
+                      <span className="min-w-0 break-words text-sm font-medium text-ink">
                         {item.taskTitle}
                       </span>
-                      <span className="shrink-0 text-xs text-ink-faint">{kindLabel(item.kind)}</span>
-                      <span aria-hidden="true" className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] ${selectedItemIds.includes(item.id) ? "border-accent/20 bg-accent/10 text-accent-strong" : "border-line text-ink-muted"}`}>
+                      <span className="col-start-1 row-start-2 text-xs tabular-nums text-ink-muted">
+                        {item.startAt.slice(11, 16)}–{item.endAt.slice(11, 16)} · {kindLabel(item.kind)}
+                      </span>
+                      <span aria-hidden="true" className={`col-start-2 row-span-2 row-start-1 rounded-full border px-2 py-0.5 text-[11px] ${selectedItemIds.includes(item.id) ? "border-transparent bg-break-block text-break-block-ink" : "border-line text-ink-muted"}`}>
                         {selectedItemIds.includes(item.id) ? "已加入" : "加入"}
                       </span>
                     </button>
@@ -222,7 +362,8 @@ export function DailyReview({
                   </Presence>
                 </div>
               )}
-            </div> : (
+            </div> : (<>
+              <UnfinishedArrangements key={date} timeline={data.timeline} date={date} />
               <section aria-labelledby="daily-review-timeline-heading">
                 <h2 id="daily-review-timeline-heading" className="mb-3 text-base font-semibold text-ink">当天安排</h2>
                 {data.timeline.length ? (
@@ -243,10 +384,10 @@ export function DailyReview({
                   </ul>
                 ) : <p className="rounded-xl border border-line bg-surface p-5 text-sm text-ink-muted">这一天还没有安排任何时间块。</p>}
               </section>
-            )}
+            </>)}
           </div>
         )}
-      </div>
+      </div>}
     </ShareCardView>
   );
 }

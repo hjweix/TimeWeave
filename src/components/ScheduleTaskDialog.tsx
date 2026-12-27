@@ -5,6 +5,9 @@ import { useAllTimeBlocks, useApplyAgentSchedule, useCancelAgentSchedule, usePre
 import { dateTimeFromMinutes, todayStr } from "../lib/time";
 import { DateInput, DateTimeInput, DurationSelect, TimeInput, Select, Button } from "./ui/FormControls";
 import { moveSlotIsFree, recommendMoveSlots, shiftMoveEnd } from "../lib/moveSlots";
+import { DurationShortcuts } from "./ScheduleRange";
+import { useSchedulePreview } from "./SchedulePreview";
+import { ScheduleActions } from "./ScheduleDialogLayout";
 import { Dialog, DialogDescription, DialogTitle } from "./ui/Dialog";
 
 const MS_PER_MINUTE = 60_000;
@@ -26,6 +29,7 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
   const allBlocks = useAllTimeBlocks(open && !!moveBlock);
   const date = start.slice(0, 10);
   // Picker fields store local calendar values without a time zone.
+  useSchedulePreview(open && !!task && !agentPreview, task?.title ?? "", start, end);
   const startStamp = Date.parse(start + "Z");
   const duration = (Date.parse(end + "Z") - startStamp) / MS_PER_MINUTE;
   const slots = moveBlock && date && allBlocks.data ? recommendMoveSlots(allBlocks.data, moveBlock, date) : [];
@@ -114,8 +118,8 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
   const pending=moving||schedule.isPending||prepare.isPending||apply.isPending;
   return <Dialog open={open&&!!task} onOpenChange={close} className="h-auto max-h-[calc(100dvh-72px)] max-w-md">
     <div className="min-h-0 overflow-y-auto p-5">
-    <DialogTitle className="text-base font-semibold">{editBlock?"调整任务时间":"设置任务时间"}</DialogTitle>
-    <DialogDescription className="mt-1 break-words text-sm text-ink-muted">{task?.title}</DialogDescription>
+    <DialogTitle className="text-sm font-medium text-ink-muted">{editBlock?"调整任务时间":"设置任务时间"}</DialogTitle>
+    <DialogDescription className="mt-2 break-words text-xl font-semibold text-ink">{task?.title}</DialogDescription>
     <div className="mt-4 space-y-3">
       {moveBlock ? (
         <fieldset disabled={pending} className="space-y-3">
@@ -143,12 +147,12 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
             <TimeInput aria-label="结束时间" value={end.slice(11)} onValueChange={(next) => changeMoveTimes(start, end.slice(0, 11) + next)} />
           </div>
         </fieldset>
-      ) : <>
+      ) : <fieldset disabled={pending} className="tw-range space-y-3">
         {!editBlock && (
-          <div className="space-y-1">
+          <div className="flex items-center justify-between gap-3">
             <span className="block text-xs text-ink-muted">持续时间</span>
             <DurationSelect
-              ariaLabel="持续时间"
+              compact hasShortcuts ariaLabel="持续时间"
               value={duration > 0 ? duration : null}
               fallbackLabel="选择持续时间"
               onChange={changeDuration}
@@ -158,12 +162,12 @@ export function ScheduleTaskDialog({ task, open, onOpenChange, initial, agentPre
         )}
         <label className="block space-y-1 text-xs text-ink-muted"><span>开始</span><DateTimeInput aria-label="开始时间" value={start} allowEmpty={false} onValueChange={(value)=>{discard();setStart(value);}} /></label>
         <label className="block space-y-1 text-xs text-ink-muted"><span>结束</span><DateTimeInput aria-label="结束时间" value={end} allowEmpty={false} onValueChange={(value)=>{discard();setEnd(value);}} /></label>
-      </>}
+        {!editBlock && <DurationShortcuts duration={duration} onChange={changeDuration} />}
+      </fieldset>}
       {!editBlock&&<Select ariaLabel="任务类型" value={kind} onValueChange={(value)=>{discard();setKind(value as TimeBlockKind);}} options={[{value:"focus",label:"专注"},{value:"meeting",label:"会议"},{value:"interruption",label:"中断"},{value:"break",label:"休息"},{value:"routine",label:"日常"}]} />}
       {proposal&&<p role="status" className="rounded-lg bg-accent/10 p-3 text-sm text-accent">方案已准备，请确认后应用。</p>}
-      {error&&<p role="alert" className="text-xs text-danger">{error}</p>}
-      <div className="flex justify-end gap-2"><Button variant="ghost" onClick={()=>close(false)} disabled={pending}>取消</Button><Button onClick={()=>void confirm()} disabled={pending || (!!moveBlock && start === moveBlock.startAt.slice(0, 16) && end === moveBlock.endAt.slice(0, 16))}>{pending?"处理中…":moveBlock?"确认移动":agentPreview&&!proposal?"预览方案":"确认"}</Button></div>
     </div>
     </div>
+    <ScheduleActions message={error ?? undefined}><Button variant="ghost" onClick={()=>close(false)} disabled={pending}>取消</Button><Button className="tw-commit" onClick={()=>void confirm()} disabled={pending || (!!moveBlock && start === moveBlock.startAt.slice(0, 16) && end === moveBlock.endAt.slice(0, 16))}>{pending?"处理中…":moveBlock?"确认移动":agentPreview&&!proposal?"预览方案":"确认"}</Button></ScheduleActions>
   </Dialog>;
 }

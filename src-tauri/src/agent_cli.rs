@@ -43,7 +43,7 @@ const MAX_CAPTURED_CALLS: usize = 24;
 /// The log keeps the request id, the executable and the outcome of every
 /// Claude Code request, so a request that produced no reply can be traced
 /// after the fact.
-fn log_request_line(database_path: &Path, line: &str) {
+pub(crate) fn log_request_line(database_path: &Path, line: &str) {
     let Some(directory) = database_path.parent() else {
         return;
     };
@@ -139,9 +139,8 @@ where
     log_request_line(
         database_path,
         &format!(
-            "request {request_id} start cli={} text={:?}",
-            claude_executable.display(),
-            text.chars().take(40).collect::<String>()
+            "request {request_id} start cli={}",
+            claude_executable.display()
         ),
     );
     let tasks_context = agent::build_system_prompt(today, tasks, authorized_task_ids, true, true);
@@ -167,6 +166,7 @@ where
         .arg("stream-json")
         .arg("--output-format")
         .arg("stream-json")
+        .arg("--include-partial-messages")
         .arg("--verbose")
         .arg("--tools=")
         .arg(format!("--allowedTools={}", TOOL_NAMES.join(",")))
@@ -184,9 +184,11 @@ where
         }
     }
 
+    let timing = crate::agent_mcp::CliTiming::start(database_path, &lease.capture_path, request_id);
     let mut child = command
         .spawn()
         .map_err(|_| AppError::validation("无法启动 Claude Code；请检查安装状态"))?;
+    timing.spawned();
     let mut stdin = child
         .stdin
         .take()
@@ -283,6 +285,15 @@ where
             "Agent 本轮工具调用次数用尽；请按更小的日期区间分批提问，例如一次查一周",
         ));
     }
+    if output
+        .get("result")
+        .and_then(Value::as_str)
+        .is_some_and(contains_dsml)
+    {
+        return Err(AppError::validation(
+            "Claude Code 的模型端点返回了未经解析的工具调用。请检查端点是否支持 Claude Code 工具调用，或切换 Agent 提供方后重试。",
+        ));
+    }
     let response_text = output
         .get("result")
         .and_then(Value::as_str)
@@ -327,6 +338,88 @@ where
     Ok(result)
 }
 
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn claude_requests_partial_output_and_forwards_text_before_result() {
+    use std::os::unix::fs::PermissionsExt;
+    let id = uuid::Uuid::new_v4().to_string();
+    let dir = std::env::temp_dir().join(format!("tw-stream-test-{id}"));
+    std::fs::create_dir(&dir).unwrap();
+    let cli = dir.join("fake-claude");
+    std::fs::write(
+        &cli,
+        r#"#!/bin/sh
+read -r input
+case " $* " in *" --include-partial-messages "*) ;; *) exit 1 ;; esac
+echo '{"type":"system","subtype":"init","tools":[]}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}}}'
+echo '{"type":"result","subtype":"success","result":"first and last"}'
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut events = Vec::new();
+    let result = parse_request(
+        &cli,
+        &cli,
+        &dir.join("test.db"),
+        &id,
+        "hello",
+        chrono::Local::now().date_naive(),
+        &[],
+        &[],
+        &[],
+        |event| events.push(event),
+    )
+    .await;
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        result.unwrap().response_text.as_deref(),
+        Some("first and last")
+    );
+    assert!(
+        matches!(events.as_slice(), [AgentProgressEvent::TextDelta { text }] if text == "first")
+    );
+}
+
+fn contains_dsml(text: &str) -> bool {
+    let normalized: String = text
+        .chars()
+        .filter(|character| !character.is_whitespace() && *character != '\u{feff}')
+        .map(|character| if character == '｜' { '|' } else { character })
+        .collect();
+    normalized.contains("<||DSML||") || normalized.contains("</||DSML||")
+}
+
+fn streamable_reply_prefix<'a>(text: &'a str, holding_markup: &mut bool) -> &'a str {
+    if *holding_markup {
+        return "";
+    }
+    if let Some(index) = text.find('<') {
+        *holding_markup = true;
+        return &text[..index];
+    }
+    text
+}
+
+#[cfg(test)]
+#[test]
+fn dsml_protocol_is_recognized_and_held_across_stream_chunks() {
+    assert!(contains_dsml("<｜｜DSML｜｜calls>"));
+    assert!(contains_dsml("< | | DSML | | invoke>"));
+    assert!(contains_dsml("</｜｜DSML｜｜parameter>"));
+    assert!(!contains_dsml("今天有两项任务，预计用时 < 2 小时。"));
+    let mut holding = false;
+    assert_eq!(
+        streamable_reply_prefix("正在查询<｜", &mut holding),
+        "正在查询"
+    );
+    assert_eq!(
+        streamable_reply_prefix("｜DSML｜｜calls>", &mut holding),
+        ""
+    );
+}
+
 async fn run_child<F>(
     child: &mut Child,
     stdout: tokio::process::ChildStdout,
@@ -341,6 +434,7 @@ where
     let mut initialized = false;
     let mut final_output = None;
     let mut started_tools = HashSet::new();
+    let mut holding_markup = false;
     while let Some(line) = lines.next_line().await? {
         if line.len() > 2_000_000 {
             let _ = child.start_kill();
@@ -459,6 +553,10 @@ where
                         let delta = &event["delta"];
                         if delta.get("type").and_then(Value::as_str) == Some("text_delta") {
                             if let Some(text) = delta.get("text").and_then(Value::as_str) {
+                                let text = streamable_reply_prefix(text, &mut holding_markup);
+                                if text.is_empty() {
+                                    continue;
+                                }
                                 on_progress(AgentProgressEvent::TextDelta {
                                     text: text.to_string(),
                                 });

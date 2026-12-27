@@ -21,7 +21,7 @@ export function QueryErrorState({
         aria-busy={isRetrying}
         onClick={() => void onRetry()}
       >
-        {isRetrying ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+        {isRetrying ? <LoaderCircle className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : null}
         {isRetrying ? "正在重试…" : "重试加载"}
       </Button>
     </div>

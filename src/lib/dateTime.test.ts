@@ -31,7 +31,8 @@ describe("dateTime helpers", () => {
   });
 
   it("keeps fixed duration presets", () => {
-    expect(durationPresets()).toEqual([30, 45, 60, 90, 120]);
+    expect(durationPresets()).toEqual([15, 30, 45, 60, 90, 120]);
+    expect(isPresetDuration(15)).toBe(true);
     expect(isPresetDuration(60)).toBe(true);
     expect(isPresetDuration(35)).toBe(false);
   });

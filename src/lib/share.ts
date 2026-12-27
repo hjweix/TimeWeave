@@ -1,7 +1,21 @@
 import type { DailySummary, TimelineItem } from "../types";
-import { durationMinutes, minutesOfDateTime } from "./time";
+import { durationMinutes, formatClock, formatMinutes, minutesOfDateTime } from "./time";
+import { clipToDay } from "./timeLandscape";
 
 export type PrivacyMode = "full" | "blur" | "hidden";
+
+export function landscapeCopy(summary: DailySummary, privacy: PrivacyMode) {
+  const rows = privacy === "hidden" ? [] : summary.timeline.slice(0, 7).map(item => ({
+    time: formatClock(item.startAt) + "–" + formatClock(item.endAt),
+    title: privacyTitle(item, privacy).replace(/[\r\n]+/g, " "),
+  }));
+  return {
+    date: summary.date,
+    totals: `计划 ${formatMinutes(summary.scheduledDurationMinutes)}　·　完成 ${summary.completedItemCount} / ${summary.scheduledItemCount} 项`,
+    rows,
+    more: privacy === "hidden" ? 0 : summary.timeline.length - rows.length,
+  };
+}
 
 /**
  * Renders the title of one timeline item for a share card.
@@ -43,7 +57,8 @@ export function summaryForShare(
   if (selectedItemIds == null) return summary;
 
   const selected = new Set(selectedItemIds);
-  const timeline = summary.timeline.filter((item) => selected.has(item.id));
+  const timeline = summary.timeline.filter((item) => selected.has(item.id))
+    .map(item => clipToDay(summary.date, item)).filter(item => item !== null);
   const instanceKey = (item: TimelineItem) => item.instanceId ?? item.id;
   const instances = new Set(timeline.map(instanceKey));
   const scheduledItemCount = instances.size;
@@ -54,6 +69,7 @@ export function summaryForShare(
 
   return {
     ...summary,
+    insight: "",
     scheduledItemCount,
     completedItemCount,
     completionRate: scheduledItemCount ? (completedItemCount / scheduledItemCount) * 100 : 0,

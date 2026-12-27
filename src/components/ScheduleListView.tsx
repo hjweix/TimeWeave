@@ -4,6 +4,7 @@ import { formatClock } from "../lib/time";
 import { formatOverdueDuration, overdueMinutes } from "../lib/dateTime";
 import { useUserScheduleAction } from "../hooks/useData";
 import { Button } from "./ui/Button";
+import { ViewStatus } from "./ui/ViewStatus";
 
 const KIND_LABELS: Record<TimeBlock["kind"], string> = {
   focus: "专注", meeting: "会议", interruption: "中断", break: "休息", routine: "日常",
@@ -38,7 +39,7 @@ export function ScheduleListView({ date, blocks, tasks, filtered, hasUnfilteredB
     <div className="mx-auto max-w-4xl space-y-5">
       <div className="flex items-center justify-between"><div><h2 className="text-base font-semibold text-ink">当日日程</h2><p className="mt-1 text-xs text-ink-muted">{date} · 每次安排单独显示</p></div><Button variant="ghost" size="xs" onClick={onOpenReview}>回顾</Button></div>
       {error && <div role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">操作失败：{error}</div>}
-      {blocks.length === 0 && <p className="py-8 text-center text-sm text-ink-muted">{filtered && hasUnfilteredBlocks ? "没有符合筛选条件的安排" : "这一天还没有安排"}</p>}
+      {blocks.length === 0 && <ViewStatus>{filtered && hasUnfilteredBlocks ? "没有符合筛选条件的安排" : "这一天还没有安排"}</ViewStatus>}
       {groups.map(({ name, items }) => items.length > 0 && <section key={name}>
         <h3 className="mb-2 text-xs font-medium text-ink-muted">{name} · {items.length}</h3>
         <div className="space-y-2">{items.map((block) => {

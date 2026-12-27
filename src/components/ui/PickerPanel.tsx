@@ -33,7 +33,7 @@ export function PickerPanel({
     if (!label || !position || hasFocused.current || !panelRef.current) return;
     const panel = panelRef.current;
     const target = panel.querySelector<HTMLElement>(
-      '[role="tab"][aria-selected="true"], [role="option"][aria-selected="true"]:not(:disabled), [data-selected="true"] button:not(:disabled)',
+      '[data-picker-focus], [role="tab"][aria-selected="true"], [role="option"][aria-selected="true"]:not(:disabled), [data-selected="true"] button:not(:disabled)',
     ) ?? panel.querySelector<HTMLElement>("button:not(:disabled)");
     hasFocused.current = true;
     target?.focus({ preventScroll: true });
@@ -48,21 +48,31 @@ export function PickerPanel({
       ? (dialog as HTMLElement)
       : null;
     setContainer(wrapperRef.current ?? document.body);
-    const frame = requestAnimationFrame(() => measure());
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
+    const observer = new ResizeObserver(measure);
+    observer.observe(trigger);
+    if (panelRef.current) observer.observe(panelRef.current);
+    const frame = requestAnimationFrame(measure);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [open, container, triggerRef]);
 
   useEffect(() => {
     if (!open) return;
     measure();
+    // Safari (WebKit) does not focus a `<button>` on click. After a pointer
+    // press the focus may move to the nearest focusable ancestor (such as the
+    // surrounding dialog) even though the click is still inside the panel.
+    // Focus moves caused by a pointer press must not dismiss the panel, so the
+    // focus handler only reacts to keyboard-driven focus changes.
+    let lastPointerDown = Number.NEGATIVE_INFINITY;
     function handlePointerDown(event: PointerEvent) {
+      lastPointerDown = performance.now();
       if (panelRef.current && !panelRef.current.contains(event.target as Node) &&
         !(label && triggerRef.current?.contains(event.target as Node))) {
         onOpenChange(false);
       }
     }
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();
         event.stopPropagation();
         onOpenChange(false);
@@ -71,6 +81,8 @@ export function PickerPanel({
     }
     function handleFocusIn(event: FocusEvent) {
       const target = event.target as Node;
+      if (performance.now() - lastPointerDown < 500) return;
+      if (target === document.body || target === document.documentElement) return;
       if (panelRef.current && !panelRef.current.contains(target) && !triggerRef.current?.contains(target)) {
         onOpenChange(false);
       }

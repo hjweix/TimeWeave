@@ -56,7 +56,15 @@ pub async fn parse_request<F>(
 where
     F: FnMut(AgentProgressEvent),
 {
+    let check = std::time::Instant::now();
     let disabled_features = disabled_feature_names(codex_executable).await?;
+    crate::agent_cli::log_request_line(
+        database_path,
+        &format!(
+            "request {request_id} features_ms={}",
+            check.elapsed().as_millis()
+        ),
+    );
     let lease = CodexLease::create(request_id)?;
     let prompt = format!(
         "{}\n\n使用提供的日程工具查询或生成完整方案；不要声称已经执行变更。工具调用结束后用简短中文回复。\n\n{}",
@@ -139,9 +147,11 @@ where
         }
     }
 
+    let timing = crate::agent_mcp::CliTiming::start(database_path, &lease.capture_path, request_id);
     let mut child = command
         .spawn()
         .map_err(|_| AppError::validation("无法启动 Codex CLI；请检查安装状态"))?;
+    timing.spawned();
     let stdout = child
         .stdout
         .take()

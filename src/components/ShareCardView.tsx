@@ -8,12 +8,14 @@ import { formatMinutes } from "../lib/time";
 import { BackIcon, ChevronLeftIcon, ChevronRightIcon, ShareIcon } from "./Icons";
 import { addDays, formatDateHeading, timeOfMinutes } from "../lib/time";
 import daybreak from "../assets/timeweave-daybreak.svg";
-import { privacyTitle, summaryForShare, type PrivacyMode } from "../lib/share";
+import { landscapeCopy, privacyTitle, summaryForShare, type PrivacyMode } from "../lib/share";
+import { NightLandscape } from "./NightLandscape";
 import { Button } from "./ui/Button";
 import { toast } from "sonner";
 
 type Aspect = "3:4" | "9:16";
 const styles = [
+  { value: "night", label: "一日一画", swatch: "bg-[#112b37] text-[#ffda8f]" },
   { value: "paper", label: "暖纸手账", swatch: "bg-[#f4e5ce] text-[#ac3d28]" },
   { value: "timeline", label: "彩色时间轴", swatch: "bg-[#e6daf5] text-[#4f3380]" },
   { value: "poster", label: "深色数据海报", swatch: "bg-[#192b22] text-[#d7f78a]" },
@@ -32,6 +34,7 @@ export function ShareCardView({
   onBack,
   sharing,
   onSharingChange,
+  onOpenWeek,
   selectedItemIds,
   data,
   children,
@@ -41,15 +44,20 @@ export function ShareCardView({
   onBack: () => void;
   sharing: boolean;
   onSharingChange: (sharing: boolean) => void;
+  onOpenWeek?: () => void;
   selectedItemIds: string[] | null;
   data: DailySummary | undefined;
-  children: ReactNode;
+  children: (copy: ReturnType<typeof landscapeCopy> | null) => ReactNode;
 }) {
-  const [privacy, setPrivacy] = useState<PrivacyMode>("full");
+  const [legacyPrivacy, setLegacyPrivacy] = useState<PrivacyMode>("full");
+  const [nightMode, setNightMode] = useState<{ date: string; privacy: PrivacyMode }>();
   const [aspect, setAspect] = useState<Aspect>("3:4");
   const [cardStyle, setCardStyle] = useState<CardStyle>(() =>
     styles.find(({ value }) => value === localStorage.getItem(styleKey))?.value ?? "paper");
   const [exporting, setExporting] = useState(false);
+  const night = cardStyle === "night";
+  const privacy = night ? (nightMode?.date === date ? nightMode.privacy : "hidden") : legacyPrivacy;
+  const setPrivacy = (value: PrivacyMode) => night ? setNightMode({ date, privacy: value }) : setLegacyPrivacy(value);
   const [previewSpace, setPreviewSpace] = useState({ width: 0, height: 0 });
   const previewRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -64,10 +72,12 @@ export function ShareCardView({
     return () => observer.disconnect();
   }, [sharing]);
 
-  const selectionEmpty = !!data?.timeline.length && selectedItemIds?.length === 0;
+  const selectionEmpty = !!data?.timeline.length && !selectedItemIds?.length;
   const shareData = data && !selectionEmpty ? summaryForShare(data, selectedItemIds) : null;
+  const copy = night && shareData ? landscapeCopy(shareData, privacy) : null;
   const size = ASPECT_SIZE[aspect];
-  const previewWidth = Math.max(1, Math.min(520, previewSpace.width - 32, (previewSpace.height - 32) * size.width / size.height));
+  // ResizeObserver reports the content box, already excluding the preview padding.
+  const previewWidth = Math.max(1, Math.min(520, previewSpace.width, previewSpace.height * size.width / size.height));
   const previewHeight = Math.round((previewWidth * size.height) / size.width);
 
   async function handleExport() {
@@ -145,6 +155,7 @@ export function ShareCardView({
         </div>
 
         <div className="flex items-center gap-2">
+          {!sharing && onOpenWeek && <Button variant="ghost" size="sm" onClick={onOpenWeek}>周复盘</Button>}
           {sharing ? <Button
             size="sm"
             onClick={handleExport}
@@ -159,8 +170,8 @@ export function ShareCardView({
           </Button>}
         </div>
       </header>
-      <div data-review-layout className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto ${sharing ? "@[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[900px]:overflow-hidden" : ""}`}>
-        <section aria-label={sharing ? "分享内容" : "每日回顾"} className={`min-w-0 ${sharing ? "@[900px]:overflow-y-auto" : ""}`}>{children}</section>
+      <div key={sharing ? "share" : "review"} data-review-layout className={`grid min-h-0 flex-1 grid-cols-1 overflow-y-auto ${sharing ? "@[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[900px]:overflow-hidden" : ""}`}>
+        <section aria-label={sharing ? "分享内容" : "每日回顾"} className={`min-w-0 ${sharing ? "@[900px]:overflow-y-auto" : ""}`}>{children(copy)}</section>
         {sharing && <section aria-label="分享卡预览" className="flex min-h-[540px] min-w-0 flex-col border-t border-line @[900px]:min-h-0 @[900px]:border-l @[900px]:border-t-0">
         <div className="flex flex-wrap justify-center gap-2 border-b border-line bg-surface px-3 py-2">
           <Segmented
@@ -188,10 +199,11 @@ export function ShareCardView({
           <Button key={value} size="sm" variant={cardStyle === value ? "outline" : "ghost"}
             aria-pressed={cardStyle === value} disabled={exporting} onClick={() => {
               setCardStyle(value);
+              if (value === "night" && !night) setNightMode(undefined);
               localStorage.setItem(styleKey, value);
             }}>
             <span aria-hidden="true" className={`flex h-6 w-[18px] items-center justify-center rounded-sm ${swatch}`}>
-              {value === "paper" ? "03" : value === "timeline" ? "▤" : "2h"}
+              {value === "night" ? "☾" : value === "paper" ? "03" : value === "timeline" ? "▤" : "2h"}
             </span>
             {label}
           </Button>
@@ -201,8 +213,8 @@ export function ShareCardView({
       <div ref={previewRef} className="min-h-0 flex-1 overflow-hidden p-4">
         {selectionEmpty && <p role="status" className="py-8 text-center text-sm text-ink-muted">尚未选择分享内容</p>}
         {shareData && (
-          <div className="flex justify-center">
-            <div style={{ width: previewWidth, height: previewHeight }}>
+          <div className="flex h-full items-center justify-center">
+            <div className="overflow-hidden rounded-lg shadow-md" style={{ width: previewWidth, height: previewHeight }}>
               <div
                 style={{
                   width: size.width,
@@ -211,7 +223,26 @@ export function ShareCardView({
                   transformOrigin: "top left",
                 }}
               >
-              <TimelineShareCard ref={cardRef} summary={shareData} privacy={privacy} cardStyle={cardStyle} aspect={aspect} />
+              {cardStyle === "night" ? copy && (
+                <div ref={cardRef} data-share-card data-card-style="night"
+                  className="flex h-full w-full flex-col" style={{ background: "#112b37", color: "#fff3d7" }}>
+                  <div style={{ background: "#102437", padding: "96px 80px 0" }}>
+                    <div style={{ fontSize: 34, letterSpacing: 10, color: "#a4d7cb" }}>一日一画</div>
+                    <div style={{ fontSize: 92, fontFamily: "Georgia, serif" }}>{copy.date.replace(/-/g, " / ")}</div>
+                  </div>
+                  <div style={{ height: privacy === "hidden" ? "52%" : "31%" }}>
+                    <NightLandscape summary={shareData} abstract={privacy === "hidden"} />
+                  </div>
+                  <div style={{ padding: "48px 80px 0", fontSize: 46 }}>{copy.totals}</div>
+                  <div style={{ padding: "32px 80px", fontSize: 33, color: "#c8e5df" }}>
+                    {copy.rows.map((row, i) => <div key={i} className="flex items-center gap-10" style={{ height: 70, borderTop: "1px solid #35505a" }}>
+                      <span className="shrink-0 tabular-nums">{row.time}</span><span className="truncate">{row.title}</span>
+                    </div>)}
+                    {copy.more > 0 && <div>另有 {copy.more} 段安排</div>}
+                  </div>
+                  <div style={{ marginTop: "auto", padding: "0 80px 64px", fontSize: 30, letterSpacing: 6, color: "#a4d7cb" }}>TimeWeave</div>
+                </div>
+              ) : <TimelineShareCard ref={cardRef} summary={shareData} privacy={privacy} cardStyle={cardStyle} aspect={aspect} />}
               </div>
             </div>
           </div>
@@ -263,7 +294,7 @@ const palettes = {
 
 const TimelineShareCard = forwardRef<
   HTMLDivElement,
-  { summary: DailySummary; privacy: PrivacyMode; cardStyle: CardStyle; aspect: Aspect }
+  { summary: DailySummary; privacy: PrivacyMode; cardStyle: Exclude<CardStyle, "night">; aspect: Aspect }
 >(function TimelineShareCard({ summary, privacy, cardStyle, aspect }, ref) {
   const items = summary.timeline;
   const displayItems = items.slice(0, items.length > 9 ? 8 : 9);
@@ -391,7 +422,7 @@ function ShareTimeRail({ items, date, privacy }: { items: TimelineItem[]; date: 
 }
 
 function CardRow({ item, privacy, cardStyle, spacious }: {
-  item: TimelineItem; privacy: PrivacyMode; cardStyle: CardStyle; spacious: boolean;
+  item: TimelineItem; privacy: PrivacyMode; cardStyle: Exclude<CardStyle, "night">; spacious: boolean;
 }) {
   const palette = palettes[cardStyle];
   const timeline = cardStyle === "timeline";

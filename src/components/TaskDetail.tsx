@@ -5,11 +5,14 @@ import { CloseIcon, TrashIcon } from "./Icons";
 import { Button, DateInput, Input, Select, TimeInput } from "./ui/FormControls";
 import { RepeatEditor, RepeatSettings, type RepeatDraft, type RepeatPreset } from "./RepeatSettings";
 import { Dialog, DialogTitle } from "./ui/Dialog";
-import { Bookmark, CalendarClock, Check, ChevronDown, Flag, FolderOpen, Repeat2, SquareCheck, Circle, X } from "lucide-react";
+import { Bookmark, CalendarClock, Pencil, Check, ChevronDown, Flag, FolderOpen, Repeat2, SquareCheck, Circle, X } from "lucide-react";
 import { MotionError, MotionItem, Presence } from "./ui/MotionPresence";
 import { reportMutationError } from "../lib/mutationError";
 import { formatErrorMessage } from "../lib/errorMessage";
-import { dateOfDateTime, formatClock, toDateStr } from "../lib/time";
+import { useSchedulePreview } from "./SchedulePreview";
+import { DurationShortcuts } from "./ScheduleRange";
+import { minutesFromClock } from "../lib/dateTime";
+import { dateOfDateTime, formatClock, timeOfMinutes, toDateStr } from "../lib/time";
 import { cn } from "../lib/cn";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/Popover";
 import { InspectorResizeHandle } from "./InspectorResizeHandle";
@@ -31,6 +34,7 @@ export function TaskDetail({
   blockId,
   selectedDate,
   open,
+  embedded,
   onClose,
   onRegisterDraftFlusher,
   onUndoableOperation,
@@ -41,6 +45,13 @@ export function TaskDetail({
   blockId?: string;
   selectedDate: string;
   open: boolean;
+  /**
+   * Whether the panel lives inside the shared right rail.
+   *
+   * The rail owns the width and the separator, so the panel only fills the
+   * space it is given.
+   */
+  embedded?: boolean;
   onClose: () => void;
   onRegisterDraftFlusher?: (flusher: (() => Promise<void>) | null) => void;
   onUndoableOperation?: (id: string) => void;
@@ -54,6 +65,14 @@ export function TaskDetail({
   const [timeEditorBlock, setTimeEditorBlock] = useState<TimeBlock | null | undefined>(undefined);
   const [markdownSaveState, setMarkdownSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const notifySaved = useCallback(() => setSavedAt(performance.now()), []);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 1700);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
   const updateTask = useUpdateTask();
   const setTaskTags = useSetTaskTags();
   const setTaskProject = useSetTaskProject();
@@ -71,11 +90,11 @@ export function TaskDetail({
     if (!value) { setTitle(savedTitle.current); return; }
     if (value === savedTitle.current) return;
     const save = updateTask.mutateAsync({id:task.id,input:{title:value}}).then(() => {
-      savedTitle.current=value;setFieldError(null);
+      savedTitle.current=value;setFieldError(null);notifySaved();
     }).catch(error => { setFieldError(`保存任务标题失败：${formatErrorMessage(error,"请重试")}`);throw error; });
     titleSaveInFlight.current=save;
     try { await save; } finally { if(titleSaveInFlight.current===save)titleSaveInFlight.current=null; }
-  },[task.id,updateTask.mutateAsync]);
+  },[task.id,updateTask.mutateAsync,notifySaved]);
   const blocksQuery = useAllTimeBlocks();
   const currentBlock = selectCurrentBlock(blocksQuery.data ?? [], task.id, blockId, selectedDate, new Date());
 
@@ -103,6 +122,7 @@ export function TaskDetail({
     const content = markdownReaderRef.current?.() ?? latestMarkdown.current;
     latestMarkdown.current = content;
     if (content === savedMarkdown.current) {
+      markdownSaveFailed.current = false;
       setMarkdownSaveState("saved");
       return;
     }
@@ -112,6 +132,7 @@ export function TaskDetail({
     try {
       await save;
       savedMarkdown.current = content;
+      notifySaved();
       markdownSaveFailed.current = false;
       setMarkdownSaveState(latestMarkdown.current === content ? "saved" : "saving");
     } catch (error) {
@@ -121,7 +142,7 @@ export function TaskDetail({
     } finally {
       if (markdownSaveInFlight.current === save) markdownSaveInFlight.current = null;
     }
-  }, [task.id, updateTask.mutateAsync]);
+  }, [task.id, updateTask.mutateAsync, notifySaved]);
 
   const registerMarkdownReader = useCallback((reader: (() => string) | null) => {
     markdownReaderRef.current = reader;
@@ -134,6 +155,9 @@ export function TaskDetail({
   }, [markdown]);
 
   useEffect(() => {
+    setExpanded(false);
+    setSavedAt(null);
+    savedTitle.current = task.title;
     setTitle(task.title);
     setMarkdown(task.markdownContent);
     savedMarkdown.current = task.markdownContent;
@@ -186,8 +210,7 @@ export function TaskDetail({
       await flushDraft();
       onClose();
     } catch {
-      // Keep the editor open so the user can retry without losing the draft.
-      setMarkdownSaveState("error");
+      // Each save path already reports its own error. Keep all drafts in place.
     }
   }
 
@@ -207,6 +230,7 @@ export function TaskDetail({
     try {
       await setTaskTags.mutateAsync({ taskId: task.id, tags: next });
       setTags(next);
+      notifySaved();
       setFieldError(null);
       return true;
     } catch (error) {
@@ -256,13 +280,28 @@ export function TaskDetail({
   const displayedStatus=currentBlock?.taskStatus??task.status;
 
   return (
-    <aside data-task-inspector aria-label="任务详情" style={{ width: inspectorWidth }} className="relative flex h-full shrink-0 flex-col border-l border-line bg-surface text-ink">
+    <aside
+      data-task-inspector
+      aria-label="任务详情"
+      style={embedded ? undefined : { width: inspectorWidth }}
+      className={
+        embedded
+          ? "relative flex h-full min-h-0 flex-1 flex-col text-ink"
+          : "relative flex h-full shrink-0 flex-col border-l border-line bg-surface text-ink"
+      }
+    >
       <InspectorResizeHandle width={inspectorWidth} onWidthChange={onInspectorWidthChange} />
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <h2 className="text-sm font-semibold text-ink">
           任务详情
         </h2>
         <div className="flex items-center gap-1">
+          <span role="status" className="mr-1 text-xs text-break-block-ink">
+            {!fieldError && markdownSaveState !== "error" && (
+              updateTask.isPending || setTaskTags.isPending || setTaskProject.isPending || markdownSaveState === "saving"
+                ? "正在保存…" : savedAt !== null && title.trim() === savedTitle.current && !tagDraft.trim() && latestMarkdown.current === savedMarkdown.current
+                  ? "已保存" : null)}
+          </span>
           <Button
             onClick={() => void deleteTaskNow()}
             disabled={deleteTaskAction.isPending}
@@ -314,33 +353,19 @@ export function TaskDetail({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={saveTitle}
-            onKeyDown={(e) => e.key === "Enter" && saveTitle()}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) saveTitle(); }}
             className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-1 text-xl font-semibold tracking-tight shadow-none hover:border-transparent focus:border-transparent focus-visible:ring-2 focus-visible:ring-accent"
             aria-label="任务标题"
             placeholder="任务标题"
           />
         </div>
 
-        <div data-task-config className="space-y-1 border-b border-line pb-4">
+        <div data-task-config className="space-y-1 border-b border-line pb-2">
           <ScheduleRulesSection key={`${task.id}:${blockId ?? ""}`} task={task} block={currentBlock} selectedDate={selectedDate}
-            blocksQuery={blocksQuery} onUndoableOperation={onUndoableOperation} timeEditorBlock={timeEditorBlock}
+            blocksQuery={blocksQuery} timeEditorBlock={timeEditorBlock}
+            onUndoableOperation={id => { onUndoableOperation?.(id); notifySaved(); }}
             onCloseTimeEditor={() => setTimeEditorBlock(undefined)}
             onEditTime={(target) => setTimeEditorBlock((current) => (current !== undefined && (current?.id ?? null) === (target?.id ?? null) ? undefined : target))} />
-          <TaskProperty label="优先级" icon={Flag}>
-            <Select value={String(task.priority)} onValueChange={(value) =>
-                updateTask.mutate(
-                  {
-                    id: task.id,
-                    input: { priority: Number(value) },
-                  },
-                  {
-                    onError: (error) =>
-                      showFieldError("更新优先级失败", error),
-                      onSuccess: () => setFieldError(null),
-                  },
-                )
-              } options={[{ value: "0", label: "无", tone: "neutral" }, { value: "1", label: "低", tone: "success" }, { value: "2", label: "中", tone: "warning" }, { value: "3", label: "高", tone: "danger" }]} ariaLabel="任务优先级" compact className="w-auto max-w-full border-transparent bg-transparent px-2 shadow-none hover:bg-surface-2" />
-          </TaskProperty>
           <TaskProperty label="项目" icon={FolderOpen}>
             <ProjectCombobox
               value={task.project?.id ?? null}
@@ -352,13 +377,35 @@ export function TaskDetail({
                 setTaskProject.mutate(
                   { taskId: task.id, projectId, projectName },
                   {
-                    onSuccess: () => setFieldError(null),
+                    onSuccess: () => { setFieldError(null); notifySaved(); },
                     onError: (error) => showFieldError("保存项目失败", error),
                   },
                 );
               }}
             />
           </TaskProperty>
+          {(!task.priority || !tags.length || expanded) && <Button type="button" size="xs" variant="ghost" className="px-1.5 text-ink-muted"
+            aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+            <ChevronDown className={cn("size-3.5",expanded && "rotate-180")} />{expanded ? "收起属性" : "更多属性"}
+          </Button>}
+          {(expanded || task.priority > 0) && (
+          <TaskProperty label="优先级" icon={Flag}>
+            <Select value={String(task.priority)} onValueChange={(value) =>
+                updateTask.mutate(
+                  {
+                    id: task.id,
+                    input: { priority: Number(value) },
+                  },
+                  {
+                    onError: (error) =>
+                      showFieldError("更新优先级失败", error),
+                      onSuccess: () => { setFieldError(null); notifySaved(); },
+                  },
+                )
+              } options={[{ value: "0", label: "无", tone: "neutral" }, { value: "1", label: "低", tone: "success" }, { value: "2", label: "中", tone: "warning" }, { value: "3", label: "高", tone: "danger" }]} ariaLabel="任务优先级" compact className="w-auto max-w-full border-transparent bg-transparent px-2 shadow-none hover:bg-surface-2" />
+          </TaskProperty>
+          )}
+          {(expanded || tags.length > 0 || tagDraft.length > 0) && (
           <TaskProperty label="标签" icon={Bookmark} htmlFor="task-tag-input">
             <div data-task-tag-field className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-surface-2 focus-within:ring-2 focus-within:ring-accent/30">
               {tags.map((tag) => (
@@ -385,15 +432,12 @@ export function TaskDetail({
             />
             </div>
           </TaskProperty>
-
-
+          )}
         </div>
         <div data-task-content className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-3">
             <div className="text-xs font-medium text-ink-muted">任务描述</div>
             <div className="flex items-center gap-2 text-xs" aria-live="polite" role={markdownSaveState === "error" ? "alert" : "status"}>
-              {markdownSaveState === "saved" && <span className="text-ink-muted">已保存</span>}
-              {markdownSaveState === "saving" && <span className="text-ink-muted">正在保存…</span>}
               {markdownSaveState === "error" && (
                 <>
                   <span className="text-danger">保存失败，内容仍保留在编辑器中。</span>
@@ -416,7 +460,7 @@ export function TaskDetail({
           </Suspense>
         </div>
 
-        <div className="text-[11px] text-ink-faint">更新于 {task.updatedAt.replace("T", " ")}</div>
+
         </div>
       </div>
     </aside>
@@ -467,6 +511,16 @@ function TaskTimeEditor({ task, block, fallbackDate, onCancel, onUndoableOperati
   const scheduleAction = useUserScheduleAction();
   const rootRef = useRef<HTMLDivElement>(null);
   const savingRef = useRef(false);
+  /**
+   * The last pointer target seen on the document.
+   *
+   * The editor saves itself when the user clicks away. Relying on
+   * `document.activeElement` alone is not enough: Safari (WebKit) does not
+   * focus a `<button>` on click, so the focused element falls back to the body
+   * and the editor would close itself while the user is still working inside
+   * it. The pointer target tells us where the interaction really happened.
+   */
+  const pointerTargetRef = useRef<EventTarget | null>(null);
   const initial = useRef({
     date: block ? dateOfDateTime(block.startAt) : fallbackDate,
     start: block ? formatClock(block.startAt) : "09:00",
@@ -476,15 +530,32 @@ function TaskTimeEditor({ task, block, fallbackDate, onCancel, onUndoableOperati
   const [start, setStart] = useState(initial.current.start);
   const [end, setEnd] = useState(initial.current.end);
   const [error, setError] = useState<string | null>(null);
+  useSchedulePreview(!!date && (!block || date !== initial.current.date || start !== initial.current.start || end !== initial.current.end),
+    task.title, date + "T" + start, date + "T" + end);
   const values = { date, start, end };
   const valuesRef = useRef(values);
   valuesRef.current = values;
 
-  async function commit() {
+  useEffect(() => {
+    function trackPointer(event: PointerEvent) {
+      pointerTargetRef.current = event.target;
+    }
+    function trackTab(event: KeyboardEvent) {
+      if (event.key === "Tab") pointerTargetRef.current = null;
+    }
+    document.addEventListener("pointerdown", trackPointer, true);
+    document.addEventListener("keydown", trackTab, true);
+    return () => {
+      document.removeEventListener("pointerdown", trackPointer, true);
+      document.removeEventListener("keydown", trackTab, true);
+    };
+  }, []);
+
+  async function commit(explicit = false) {
     if (savingRef.current) return;
     const current = valuesRef.current;
     const unchanged = current.date === initial.current.date && current.start === initial.current.start && current.end === initial.current.end;
-    if (unchanged) { onCancel(); return; }
+    if (unchanged && (block || !explicit)) { onCancel(); return; }
     if (!current.date) { setError("请选择日期。"); return; }
     if (current.start >= current.end) { setError("结束时间必须晚于开始时间。"); return; }
     setError(null);
@@ -505,24 +576,38 @@ function TaskTimeEditor({ task, block, fallbackDate, onCancel, onUndoableOperati
 
   function leaveEditor() {
     window.setTimeout(() => {
-      if (staysInTimeEditor(document.activeElement, rootRef.current)) return;
+      if (!rootRef.current || staysInTimeEditor(document.activeElement, rootRef.current)) return;
+      if (staysInTimeEditor(pointerTargetRef.current, rootRef.current)) return;
       void commit();
     }, 0);
   }
 
+  const startMinutes = minutesFromClock(start);
+  const duration = minutesFromClock(end) - startMinutes;
   return (
-    <div ref={rootRef} aria-label="时间编辑" className="space-y-2 rounded-lg border border-line bg-bg p-2"
+    <div ref={rootRef} aria-label="时间编辑" className="space-y-2 rounded-xl bg-surface-2 p-2.5"
       onBlur={leaveEditor}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
-      <DateInput aria-label="日期" value={date} onValueChange={setDate} />
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          if (!savingRef.current) onCancel();
+        }
+      }}>
+      <DateInput autoFocus aria-label="日期" value={date} onValueChange={setDate} />
       <div className="grid grid-cols-2 gap-2">
         <TimeInput aria-label="开始时间" value={start} onValueChange={setStart} />
         <TimeInput aria-label="结束时间" value={end} onValueChange={setEnd} />
       </div>
+      <DurationShortcuts duration={duration} max={1439-startMinutes}
+        onChange={minutes => { setEnd(timeOfMinutes(startMinutes+minutes)); setError(null); }} />
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-      {!error && (
-        <p className="text-[11px] text-ink-faint">更改后点击别处即自动保存，Esc 取消。</p>
-      )}
+      <div className="flex items-center justify-end gap-1">
+        <span className="mr-auto text-xs tabular-nums text-ink-muted">{duration>0 && duration+" 分钟"}</span>
+        <Button size="xs" variant="ghost" disabled={scheduleAction.isPending} onClick={onCancel}>取消</Button>
+        <Button size="xs" className="tw-commit" disabled={scheduleAction.isPending}
+          onClick={()=>void commit(true)}>{scheduleAction.isPending ? "保存中…" : block ? "完成" : "安排"}</Button>
+      </div>
+      <p className="text-[11px] text-ink-muted">更改后点击别处即自动保存，Esc 取消。</p>
     </div>
   );
 }
@@ -552,27 +637,37 @@ function TaskTimeRow({ task, primary, blocksQuery, onUndoableOperation, onEditTi
   const scheduleAction = useUserScheduleAction();
   const [error, setError] = useState<string | null>(null);
   const editing = timeEditorBlock !== undefined;
+  const editButton = useRef<HTMLButtonElement>(null);
   return (
     <section aria-label="时间安排" className="space-y-2">
-      <TaskProperty label="时间" icon={CalendarClock}>
-      <div className="flex items-center gap-1">
+      {!editing && <div className="flex items-center gap-1">
         {blocksQuery.isError ? (
           <Button size="sm" variant="ghost" onClick={() => void blocksQuery.refetch()}>时间加载失败，重试</Button>
         ) : (
           <Button size="sm" variant="ghost"
             disabled={blocksQuery.isLoading}
-            title="编辑时间"
-            className="h-auto min-h-10 min-w-0 shrink justify-start whitespace-normal rounded-lg bg-surface-2 px-2.5 py-2 text-left text-sm font-semibold tabular-nums text-ink hover:bg-raised"
+            title="编辑时间" ref={editButton}
+            className="h-auto min-h-14 w-full min-w-0 justify-start whitespace-normal rounded-xl bg-surface-2 px-3 py-2.5 text-left text-sm font-medium tabular-nums text-ink hover:bg-raised"
             onClick={() => onEditTime(primary ?? null)}
           >
-            <span>{blocksQuery.isLoading ? "加载中…" : primary ? formatTaskRange(primary, String(new Date().getFullYear())) : "设置开始和结束时间"}</span>
+            <CalendarClock className="size-4 shrink-0 text-break-block-ink" />
+            <span>{blocksQuery.isLoading ? "加载中…" : primary ? formatTaskRange(primary, String(new Date().getFullYear())) : "设置开始和结束时间"}
+              {primary && <span aria-hidden="true" className="block text-xs font-normal text-ink-muted">
+                {Math.round((Date.parse(primary.endAt+"Z")-Date.parse(primary.startAt+"Z"))/60000)} 分钟
+              </span>}
+            </span>
+            <Pencil className="ml-auto size-3.5 shrink-0 text-ink-muted" />
           </Button>
         )}
-      </div>
-      </TaskProperty>
+      </div>}
       {editing && (
         <TaskTimeEditor task={task} block={timeEditorBlock ?? null} fallbackDate={selectedDate}
-          onCancel={onCloseTimeEditor} onUndoableOperation={onUndoableOperation} />
+          onCancel={() => {
+            onCloseTimeEditor();
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) editButton.current?.focus({preventScroll:true});
+            });
+          }} onUndoableOperation={onUndoableOperation} />
       )}
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       <TaskProperty label="重复" icon={Repeat2}>{repeatAction}</TaskProperty>
@@ -720,7 +815,7 @@ function ScheduleRulesSection({ task, block, selectedDate, blocksQuery, onUndoab
                 </Button>
               )) : repeatChoices.map(({ value, label }) => (
                 <Button key={value} type="button" variant="ghost" size="sm" disabled={pending}
-                  aria-pressed={rulePreset(rule) === value} className="w-full justify-between"
+                  aria-pressed={rulePreset(rule) === value} className="w-full justify-between aria-pressed:bg-break-block aria-pressed:text-break-block-ink"
                   onClick={() => {
                     const draft = draftFor(value);
                     if (value === "custom") {

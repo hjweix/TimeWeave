@@ -28,6 +28,83 @@ fn scheduled(conn: &rusqlite::Connection, task: &str, start: &str, end: &str) ->
     .unwrap()
 }
 #[test]
+fn trial_rechecks_busy_time_and_undo_does_not_remove_the_meeting() {
+    let conn = db::in_memory_connection();
+    let t = task(&conn, "试排");
+    scheduled(
+        &conn,
+        &task(&conn, "隐藏会议").id,
+        "2026-11-19T10:30:00",
+        "2026-11-19T11:00:00",
+    );
+    let trial = |end: &str| {
+        ops::apply_user_action(
+            &conn,
+            serde_json::from_value(serde_json::json!({
+                "type": "create_planned", "taskId": t.id, "kind": "focus",
+                "startAt": "2026-11-19T09:45:00", "endAt": end, "requireFree": true
+            }))
+            .unwrap(),
+        )
+    };
+    assert!(trial("2026-11-19T10:31:00").is_err());
+    let saved = trial("2026-11-19T10:30:00").unwrap();
+    assert!(trial("2026-11-19T10:30:00").is_err());
+    ops::undo_user_action(&conn, &saved.id).unwrap();
+    let blocks = repo::list_time_blocks(&conn).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].start_at, "2026-11-19T10:30:00");
+}
+
+#[test]
+fn today_batch_rejects_stale_previews_and_late_undo_without_partial_writes() {
+    let conn = db::in_memory_connection();
+    let a = scheduled(
+        &conn,
+        &task(&conn, "甲").id,
+        "2026-11-19T14:00:00",
+        "2026-11-19T15:00:00",
+    );
+    let b = scheduled(
+        &conn,
+        &task(&conn, "乙").id,
+        "2026-11-19T16:00:00",
+        "2026-11-19T17:00:00",
+    );
+    let preview = || {
+        ops::prepare(
+            &conn,
+            vec![
+                ops::ScheduleChange::Move {
+                    block_id: a.id.clone(),
+                    new_start: "2026-11-19T09:00:00".into(),
+                    new_end: "2026-11-19T10:00:00".into(),
+                },
+                ops::ScheduleChange::Move {
+                    block_id: b.id.clone(),
+                    new_start: "2026-11-19T10:00:00".into(),
+                    new_end: "2026-11-19T11:00:00".into(),
+                },
+            ],
+        )
+        .unwrap()
+    };
+    let stale = preview();
+    repo::move_time_block(&conn, &b.id, "2026-11-19T17:00:00", "2026-11-19T18:00:00").unwrap();
+    assert!(ops::apply(&conn, &stale.id).is_err());
+    assert_eq!(
+        repo::list_time_blocks(&conn).unwrap()[0].start_at,
+        a.start_at
+    );
+    let saved = ops::apply(&conn, &preview().id).unwrap();
+    repo::move_time_block(&conn, &b.id, "2026-11-19T18:00:00", "2026-11-19T19:00:00").unwrap();
+    assert!(ops::undo(&conn, &saved.id).is_err());
+    let blocks = repo::list_time_blocks(&conn).unwrap();
+    assert_eq!(blocks[0].start_at, "2026-11-19T09:00:00");
+    assert_eq!(blocks[1].start_at, "2026-11-19T18:00:00");
+}
+
+#[test]
 fn ordinary_task_has_one_status_in_all_views() {
     let conn = db::in_memory_connection();
     let t = task(&conn, "方案");
@@ -494,6 +571,40 @@ fn deleting_and_undoing_a_project_task_restores_its_project() {
         project_id
     );
 }
+#[test]
+fn local_agent_cancel_and_reopen_undo() {
+    let dir = std::env::temp_dir().join(format!("timeweave-agent-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("test.db");
+    let operation = {
+        let database = db::test_database(&path).unwrap();
+        let conn = database.conn().unwrap();
+        let t = task(&conn, "产品评审");
+        let changes = vec![ops::ScheduleChange::Create {
+            task_id: t.id,
+            task_title: None,
+            block_id: "local-review".into(),
+            start_at: "2027-01-01T15:00:00".into(),
+            end_at: "2027-01-01T15:30:00".into(),
+            kind: "focus".into(),
+        }];
+        let cancelled = ops::prepare(&conn, changes.clone()).unwrap();
+        ops::cancel(&conn, &cancelled.id).unwrap();
+        assert!(ops::apply(&conn, &cancelled.id).is_err());
+        assert!(repo::list_time_blocks(&conn).unwrap().is_empty());
+        let preview = ops::prepare(&conn, changes).unwrap();
+        ops::apply(&conn, &preview.id).unwrap().id
+    };
+    {
+        let database = db::test_database(&path).unwrap();
+        let conn = database.conn().unwrap();
+        assert_eq!(repo::list_time_blocks(&conn).unwrap().len(), 1);
+        ops::undo(&conn, &operation).unwrap();
+        assert!(repo::list_time_blocks(&conn).unwrap().is_empty());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn proposal_is_preview_only_conflict_checked_and_idempotent() {
     let conn = db::in_memory_connection();

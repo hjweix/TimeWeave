@@ -4,6 +4,7 @@ import type { Project } from "../../types";
 import { cn } from "../../lib/cn";
 import { Popover, PopoverContent, PopoverTrigger } from "./Popover";
 import { Input } from "./Input";
+import { ProjectDot } from "./ProjectDot";
 import { Button } from "./Button";
 
 function normalize(value: string) {
@@ -33,7 +34,7 @@ export function ProjectCombobox({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [highlight, setHighlight] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const selected = projects.find((project) => project.id === value) ?? null;
@@ -64,12 +65,19 @@ export function ProjectCombobox({
       : []),
   ];
 
+  const defaultIndex = exact ? matches.indexOf(exact) : canCreate ? matches.length : 0;
+  const active = highlight !== null && options[highlight] ? highlight : defaultIndex;
+
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    setActive(0);
+    setHighlight(null);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
+
+  useEffect(() => {
+    if (open) document.getElementById(listId + "-" + active)?.scrollIntoView({block:"nearest"});
+  }, [active, open, listId]);
 
   function select(option: (typeof options)[number] | undefined) {
     if (!option) return;
@@ -82,19 +90,13 @@ export function ProjectCombobox({
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((current) => Math.min(current + 1, options.length - 1));
+      setHighlight(Math.min(active + 1, options.length - 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive((current) => Math.max(current - 1, 0));
+      setHighlight(Math.max(active - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (normalizedQuery) {
-        if (exact) select({ key: exact.id, label: exact.name, projectId: exact.id });
-        else if (canCreate) select({ key: "__create__", label: normalizedQuery, projectId: null });
-        else select(options[active]);
-      } else {
-        select(options[active]);
-      }
+      select(options[active]);
     } else if (event.key === "Escape") {
       event.preventDefault();
       setOpen(false);
@@ -116,7 +118,7 @@ export function ProjectCombobox({
               !selected && "text-ink-muted",
             )}
           >
-            <FolderOpen className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
+            {selected ? <ProjectDot id={selected.id} /> : <FolderOpen className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />}
             <span className={cn("min-w-0 flex-1 truncate", !displayedName && "text-ink-muted")} title={displayedName ?? undefined}>
               {displayedName ?? "未归类"}
             </span>
@@ -130,12 +132,13 @@ export function ProjectCombobox({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                setActive(0);
+                setHighlight(null);
               }}
               onKeyDown={keyDown}
               placeholder="搜索或输入新项目"
               aria-label={`搜索${ariaLabel}`}
               aria-controls={listId}
+              aria-activedescendant={options[active] ? listId + "-" + active : undefined}
               aria-autocomplete="list"
               className="h-9 text-sm"
             />
@@ -157,21 +160,22 @@ export function ProjectCombobox({
             {options.map((option, index) => (
               <button
                 key={option.key}
+                id={listId + "-" + index}
                 type="button"
                 role="option"
                 aria-selected={option.projectId === value && option.key !== "__create__"}
-                onPointerMove={() => setActive(index)}
+                onPointerMove={() => setHighlight(index)}
                 onClick={() => select(option)}
                 className={cn(
                   "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm outline-none",
-                  index === active ? "bg-surface-2 text-ink" : "text-ink",
-                  option.key === "__create__" && "text-accent",
+                  index === active ? "bg-break-block text-break-block-ink" : "text-ink",
+                  option.key === "__create__" && "text-break-block-ink",
                 )}
               >
                 {option.key === "__create__" ? (
                   <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                 ) : (
-                  <FolderOpen className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
+                  <ProjectDot id={option.key} />
                 )}
                 <span className="min-w-0 flex-1 truncate" title={option.label}>
                   {option.label}

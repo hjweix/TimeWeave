@@ -928,6 +928,14 @@ pub async fn parse_agent_request(
         return Err(AppError::validation("请输入安排指令"));
     }
     let mut cancelled = runs.start(&request_id)?;
+    let started = std::time::Instant::now();
+    let mut first_text = None;
+    let mut progress = |event: AgentProgressEvent| {
+        if matches!(&event, AgentProgressEvent::TextDelta { text } if !text.is_empty()) {
+            first_text.get_or_insert_with(|| started.elapsed().as_millis());
+        }
+        let _ = on_progress.send(event);
+    };
     let request = async {
         let authorized_task_ids = match session_id.as_deref() {
             Some(session_id) => sessions.list_task_content_access(session_id)?,
@@ -960,9 +968,7 @@ pub async fn parse_agent_request(
                     &tasks,
                     &authorized_task_ids,
                     &history,
-                    |event| {
-                        let _ = on_progress.send(event);
-                    },
+                    &mut progress,
                 )
                 .await?
             } else if preferences.agent_llm_enabled && preferences.agent_llm_provider == "codex" {
@@ -980,9 +986,7 @@ pub async fn parse_agent_request(
                     &tasks,
                     &authorized_task_ids,
                     &history,
-                    |event| {
-                        let _ = on_progress.send(event);
-                    },
+                    &mut progress,
                 )
                 .await?
             } else {
@@ -993,9 +997,7 @@ pub async fn parse_agent_request(
                     &preferences,
                     &history,
                     &authorized_task_ids,
-                    |event| {
-                        let _ = on_progress.send(event);
-                    },
+                    &mut progress,
                 )
                 .await?
             };
@@ -1024,6 +1026,15 @@ pub async fn parse_agent_request(
         result = request => result,
     };
     runs.finish(&request_id);
+    crate::agent_cli::log_request_line(
+        db.path(),
+        &format!(
+            "request {request_id} backend_ms={} first_delta_ms={} ok={}",
+            started.elapsed().as_millis(),
+            first_text.map_or_else(|| "none".to_string(), |ms| ms.to_string()),
+            result.is_ok()
+        ),
+    );
     result
 }
 

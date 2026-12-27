@@ -11,6 +11,7 @@ export function DurationSelect({
   onChange,
   ariaLabel,
   compact = false,
+  hasShortcuts = false,
   allowEmpty = false,
   className,
   disabled = false,
@@ -20,6 +21,7 @@ export function DurationSelect({
   onChange: (value: number | null) => void;
   ariaLabel: string;
   compact?: boolean;
+  hasShortcuts?: boolean;
   allowEmpty?: boolean;
   className?: string;
   disabled?: boolean;
@@ -29,6 +31,7 @@ export function DurationSelect({
   const [customMode, setCustomMode] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const discarded = useRef(false);
   const triggerRef = useRef<HTMLDivElement>(null);
   const custom = value !== null && !isPresetDuration(value);
 
@@ -41,17 +44,18 @@ export function DurationSelect({
   }, [customMode, value]);
 
   function selectPreset(next: number | null) {
+    discarded.current = true;
     onChange(next);
+    triggerRef.current?.querySelector("button")?.focus({ preventScroll: true });
     setCustomMode(false);
     setOpen(false);
   }
 
   function commitCustom() {
+    if (discarded.current) return;
     const normalized = normalizeDuration(Number(draft));
     if (normalized !== null) {
-      onChange(normalized);
-      setCustomMode(false);
-      setOpen(false);
+      selectPreset(normalized);
       return;
     }
     if (value !== null) setDraft(String(value));
@@ -64,6 +68,8 @@ export function DurationSelect({
       <button
         type="button"
         aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         disabled={disabled}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => setOpen((current) => !current)}
@@ -76,8 +82,9 @@ export function DurationSelect({
         <ChevronDown className="h-4 w-4 shrink-0 text-ink-faint" />
       </button>
       <PickerPanel
+        label="选择时长"
         open={open}
-        onOpenChange={(next) => { setOpen(next); if (!next) setCustomMode(false); }}
+        onOpenChange={(next) => { setOpen(next); if (!next) { discarded.current = true; setCustomMode(false); } }}
         triggerRef={triggerRef}
         className="w-[220px] p-2"
       >
@@ -89,7 +96,7 @@ export function DurationSelect({
               onSelect={() => selectPreset(null)}
             />
           )}
-          {durationPresets().map((preset) => (
+          {durationPresets().filter(preset => !hasShortcuts || preset > 90).map((preset) => (
             <DurationOption
               key={preset}
               label={`${preset} 分钟`}
@@ -101,6 +108,7 @@ export function DurationSelect({
             label="自定义…"
             active={custom}
             onSelect={() => {
+              discarded.current = false;
               setCustomMode(true);
               setDraft(value !== null ? String(value) : "");
             }}
@@ -119,7 +127,7 @@ export function DurationSelect({
               onChange={(event) => setDraft(event.target.value)}
               onBlur={commitCustom}
               onKeyDown={(event) => {
-                if (event.key === "Enter") commitCustom();
+                if (event.key === "Enter") { event.preventDefault(); commitCustom(); }
                 if (event.key === "Escape") {
                   setCustomMode(false);
                   setOpen(false);
@@ -149,11 +157,12 @@ function DurationOption({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onSelect}
       onPointerDown={(event) => event.stopPropagation()}
       className={cn(
         "flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-sm outline-none transition-[color,background-color] hover:bg-surface-2 focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)]",
-        active ? "bg-accent/10 text-accent" : "text-ink",
+        active ? "bg-break-block text-break-block-ink" : "text-ink",
       )}
     >
       {icon}

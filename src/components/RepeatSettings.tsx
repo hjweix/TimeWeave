@@ -84,7 +84,7 @@ export function RepeatEditor({ initial, onCancel, onConfirm, pending = false }: 
           const bit = 1 << index;
           const checked = !!(draft.weekdays & bit);
           return <Button key={day} type="button" variant={checked ? "default" : "outline"}
-            aria-pressed={checked} size="iconSm" className="h-10 w-10 rounded-full text-xs"
+            aria-pressed={checked} size="iconSm" className="h-10 w-10 rounded-full text-xs aria-pressed:bg-break-block-ink aria-pressed:text-surface"
             onClick={() => setDraft({ ...draft, weekdays: draft.weekdays ^ bit })}>周{day}</Button>;
         })}
       </div>}
@@ -111,7 +111,7 @@ export function RepeatEditor({ initial, onCancel, onConfirm, pending = false }: 
     </div>
     <div className="mt-4 flex justify-end gap-2 border-t border-line pt-3">
       <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>取消</Button>
-      <Button type="button" disabled={!valid || pending} onClick={() => onConfirm({
+      <Button type="button" className="tw-commit" disabled={!valid || pending} onClick={() => onConfirm({
         ...draft,
         endDate: usesDate ? draft.endDate : "",
         maxOccurrences: usesCount ? draft.maxOccurrences : "",

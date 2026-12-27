@@ -51,7 +51,7 @@ export function clampTimeToBounds(value: string, minTime?: string, maxTime?: str
 }
 
 export function durationPresets(): number[] {
-  return [30, 45, 60, 90, 120];
+  return [15, 30, 45, 60, 90, 120];
 }
 
 export function isPresetDuration(value: number): boolean {

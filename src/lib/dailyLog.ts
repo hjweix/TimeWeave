@@ -1,5 +1,12 @@
 import type { TimelineItem } from "../types";
-import { kindLabel } from "./share";
+import { kindLabel, type landscapeCopy } from "./share";
+
+export function landscapeMarkdown(copy: ReturnType<typeof landscapeCopy>): string {
+  return [`# 一日一画｜${copy.date}`, "", copy.totals, "",
+    ...copy.rows.map(row => `- ${row.time}　${row.title.replace(/[\\`*_{}[\]()<>!|]/g, "\\$&")}`),
+    ...(copy.more ? [`另有 ${copy.more} 段安排`] : []),
+  ].join("\n");
+}
 
 export function dailyLogMarkdown(date: string, items: readonly TimelineItem[]): string {
   const parsedDate = new Date(`${date}T12:00:00`);

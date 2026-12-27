@@ -19,6 +19,56 @@ const ALLOWED_TOOLS: [&str; 3] = [
     "propose_schedule_changes",
 ];
 
+// Kept inside the per-request private lease. A missing handshake is unknown,
+// never a zero-duration connection.
+pub(crate) struct CliTiming<'a> {
+    database: &'a Path,
+    capture: &'a Path,
+    id: &'a str,
+    start: std::time::Instant,
+    wall_ms: i64,
+}
+
+impl<'a> CliTiming<'a> {
+    pub fn start(database: &'a Path, capture: &'a Path, id: &'a str) -> Self {
+        Self {
+            database,
+            capture,
+            id,
+            start: std::time::Instant::now(),
+            wall_ms: chrono::Utc::now().timestamp_millis(),
+        }
+    }
+
+    pub fn spawned(&self) {
+        crate::agent_cli::log_request_line(
+            self.database,
+            &format!(
+                "request {} spawn_us={}",
+                self.id,
+                self.start.elapsed().as_micros()
+            ),
+        );
+    }
+}
+
+impl Drop for CliTiming<'_> {
+    fn drop(&mut self) {
+        let path = self.capture.with_extension("ready");
+        if let Some(ms) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .and_then(|v| v.checked_sub(self.wall_ms))
+            .filter(|v| *v >= 0)
+        {
+            crate::agent_cli::log_request_line(
+                self.database,
+                &format!("request {} spawn_to_mcp_ready_ms={ms}", self.id),
+            );
+        }
+    }
+}
+
 pub fn serve_stdio(database_path: &Path, capture_path: &Path) -> Result<(), AppError> {
     let conn = open_database_with_retry(database_path)?;
     // The connection is read-only already; the pragma is a second guard.
@@ -35,6 +85,12 @@ pub fn serve_stdio(database_path: &Path, capture_path: &Path) -> Result<(), AppE
         let Some(method) = request.get("method").and_then(Value::as_str) else {
             continue;
         };
+        if method == "notifications/initialized" {
+            if let Ok(mut marker) = std::fs::File::create_new(capture_path.with_extension("ready"))
+            {
+                let _ = write!(marker, "{}", chrono::Utc::now().timestamp_millis());
+            }
+        }
         if method.starts_with("notifications/") {
             continue;
         }

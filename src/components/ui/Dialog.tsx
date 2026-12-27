@@ -10,12 +10,14 @@ export function Dialog({
   children,
   className,
   onExitComplete,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
   className?: string;
   onExitComplete?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const reduceMotion = useReducedMotion();
   return (
@@ -42,6 +44,7 @@ export function Dialog({
               asChild
               forceMount
               aria-modal="true"
+              onCloseAutoFocus={onCloseAutoFocus}
               onEscapeKeyDown={(event) => {
                 if (document.querySelector('[data-picker-panel]')) event.preventDefault();
               }}

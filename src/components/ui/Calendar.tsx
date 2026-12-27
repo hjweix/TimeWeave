@@ -3,7 +3,7 @@ import { zhCN } from "react-day-picker/locale";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./Button";
-import { toDateStr } from "../../lib/time";
+import { addDays, toDateStr } from "../../lib/time";
 import { dateFromInput, inputFromDate } from "../../lib/dateTime";
 
 export function Calendar({
@@ -26,6 +26,7 @@ export function Calendar({
   const maxDate = max ? dateFromInput(max) : undefined;
   const today = new Date();
   const todayStr = toDateStr(today);
+  const tomorrow = addDays(todayStr, 1);
   const [month, setMonth] = useState(selectedDate ?? (minDate && minDate > today ? minDate : today));
   const [view, setView] = useState<"days" | "months" | "years">("days");
   const year = month.getFullYear();
@@ -67,7 +68,7 @@ export function Calendar({
             const selected = choosingYear ? optionYear === year : index === monthIndex;
             return (
               <Button key={index} type="button" variant="ghost" size="xs" aria-pressed={selected}
-                className="h-9 aria-pressed:bg-accent/10 aria-pressed:text-accent"
+                className="h-9 aria-pressed:bg-break-block aria-pressed:text-break-block-ink"
                 disabled={choosingYear
                   ? (minDate && optionYear < minDate.getFullYear()) || (maxDate && optionYear > maxDate.getFullYear()) || false
                   : !monthAvailable(year, index)}
@@ -146,7 +147,7 @@ export function Calendar({
                       aria-hidden="true"
                       className={`mt-0.5 h-1 w-1 rounded-full ${
                         dayModifiers?.selected
-                          ? "bg-white"
+                          ? "bg-surface"
                           : dayModifiers?.outside
                             ? "bg-ink-faint/70"
                             : "bg-accent"
@@ -200,6 +201,9 @@ export function Calendar({
           >
             今天
           </Button>
+          <Button type="button" variant="ghost" size="xs" className="h-8 flex-1 text-break-block-ink"
+            disabled={!!((min && tomorrow < min) || (max && tomorrow > max))}
+            onClick={() => onSelect(tomorrow)}>明天</Button>
           </>
         }
         classNames={{
@@ -219,8 +223,8 @@ export function Calendar({
           day: "p-0",
           day_button:
             "flex h-8 w-8 items-center justify-center rounded-lg text-sm text-ink outline-none transition-[color,background-color,box-shadow] hover:bg-surface-2 focus-visible:shadow-[0_0_0_3px_var(--ring-accent-16)]",
-          selected: "[&>button]:bg-accent-solid [&>button]:text-white [&>button]:hover:bg-accent-solid-strong",
-          today: "[&>button]:text-accent",
+          selected: "[&>button]:bg-break-block-ink [&>button]:text-surface [&>button]:hover:bg-break-block-ink",
+          today: "[&>button]:font-bold [&>button]:underline [&>button]:underline-offset-4",
           disabled: "[&>button]:text-ink-faint/35 [&>button]:hover:bg-transparent [&>button]:hover:text-ink-faint/35",
           outside: "[&>button]:text-ink-faint",
           footer: "mt-2 flex justify-center border-t border-line pt-2",

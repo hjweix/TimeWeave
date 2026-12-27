@@ -3,6 +3,7 @@ import { durationMinutes, minutesOfDateTime } from "./time";
 
 export const MINUTES_PER_DAY = 24 * 60;
 export const PX_PER_MINUTE = 64 / 60;
+export const SPACIOUS_PX_PER_MINUTE = 2.4;
 export const SNAP_MINUTES = 5;
 export const DRAG_SNAP_MINUTES = 30;
 export const RESIZE_SNAP_MINUTES = 10;
@@ -15,20 +16,20 @@ export function canStartPointerDrag(button: number, isPrimary: boolean): boolean
   return button === 0 && isPrimary;
 }
 
-export function topForTime(time: string): number {
-  return minutesOfDateTime(time) * PX_PER_MINUTE;
+export function topForTime(time: string, pixelsPerMinute = PX_PER_MINUTE): number {
+  return minutesOfDateTime(time) * pixelsPerMinute;
 }
 
-export function heightForBlock(start: string, end: string): number {
-  return durationMinutes(start, end) * PX_PER_MINUTE;
+export function heightForBlock(start: string, end: string, pixelsPerMinute = PX_PER_MINUTE): number {
+  return durationMinutes(start, end) * pixelsPerMinute;
 }
 
 export function snapMinutes(minutes: number): number {
   return Math.max(0, Math.min(LAST_VALID_MINUTE, Math.round(minutes / SNAP_MINUTES) * SNAP_MINUTES));
 }
 
-export function minutesFromY(y: number, gridTop: number): number {
-  const minutes = (y - gridTop) / PX_PER_MINUTE;
+export function minutesFromY(y: number, gridTop: number, pixelsPerMinute = PX_PER_MINUTE): number {
+  const minutes = (y - gridTop) / pixelsPerMinute;
   return Math.max(0, Math.min(LAST_VALID_MINUTE, Math.round(minutes / DRAG_SNAP_MINUTES) * DRAG_SNAP_MINUTES));
 }
 

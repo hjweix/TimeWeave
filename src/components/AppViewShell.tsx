@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AgentLauncher } from "./AgentLauncher";
+import { AgentLauncherButton, AgentPanelHost } from "./AgentLauncher";
 import { ScheduleTaskDialog } from "./ScheduleTaskDialog";
 import type { SchedulePreviewInitial } from "../hooks/useSchedulePreviewCoordinator";
 import type { Task, TimeBlock } from "../types";
@@ -22,6 +22,11 @@ export interface AppViewShellProps {
   /** How many tasks are short on space today. */
   /** Whether the Agent panel is open. */
   agentPanelOpen: boolean;
+  /** Where the Agent panel is placed. */
+  agentSurface?: "overlay" | "rail";
+  /** Whether the Agent panel is mounted but not the pane in front. */
+  agentPanelHidden?: boolean;
+  agentContext?: { date: string; task?: Pick<Task, "id" | "title"> };
   /** Called when the Agent panel asks to be opened or closed. */
   onAgentPanelOpenChange: (open: boolean) => void;
   /** Forces the Agent panel to reset when it changes. */
@@ -54,6 +59,9 @@ export function AppViewShell({
   showAgent = true,
   tasks,
   agentPanelOpen,
+  agentSurface,
+  agentPanelHidden,
+  agentContext,
   onAgentPanelOpenChange,
   agentResetKey,
   onAgentPreview,
@@ -73,6 +81,9 @@ export function AppViewShell({
         showAgent={showAgent}
         tasks={tasks}
         agentPanelOpen={agentPanelOpen}
+        agentSurface={agentSurface}
+        agentPanelHidden={agentPanelHidden}
+        agentContext={agentContext}
         onAgentPanelOpenChange={onAgentPanelOpenChange}
         agentResetKey={agentResetKey}
         onAgentPreview={onAgentPreview}
@@ -101,6 +112,9 @@ export function AgentOverlays({
   showAgent = true,
   tasks,
   agentPanelOpen,
+  agentSurface = "overlay",
+  agentPanelHidden,
+  agentContext,
   onAgentPanelOpenChange,
   agentResetKey,
   onAgentPreview,
@@ -115,13 +129,26 @@ export function AgentOverlays({
 }: Omit<AppViewShellProps, "children">) {
   return (
     <>
-      {showAgent && <AgentLauncher
-        tasks={tasks}
-        open={agentPanelOpen}
-        onOpenChange={onAgentPanelOpenChange}
-        resetKey={agentResetKey}
-        onPreview={onAgentPreview}
-      />}
+      {showAgent && (
+        <>
+          <AgentLauncherButton
+            open={agentPanelOpen}
+            onOpenChange={onAgentPanelOpenChange}
+          />
+          {agentSurface === "overlay" && (
+            <AgentPanelHost
+              tasks={tasks}
+              open={agentPanelOpen}
+              hidden={agentPanelHidden}
+              context={agentContext}
+              surface="overlay"
+              onOpenChange={onAgentPanelOpenChange}
+              resetKey={agentResetKey}
+              onPreview={onAgentPreview}
+            />
+          )}
+        </>
+      )}
       <ScheduleTaskDialog
         task={scheduleTask}
         open={!!scheduleTask}

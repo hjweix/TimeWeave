@@ -43,8 +43,8 @@ export const DateTimeInput = forwardRef<HTMLButtonElement, DateTimeInputProps>(
         <PickerPanel open={open} onOpenChange={setOpen} triggerRef={triggerRef}
           label="选择日期和时间" className="w-[300px]">
           <div className="mb-2 flex border-b border-line pb-2" role="tablist" aria-label="选择日期或时间">
-            <button type="button" role="tab" aria-selected={panel === "date"} onClick={() => setPanel("date")} className={cn("flex-1 rounded-md py-2 text-sm", panel === "date" ? "bg-surface-2 text-accent" : "text-ink-muted")}>{date || "选择日期"}</button>
-            <button ref={timeTabRef} type="button" role="tab" aria-selected={panel === "time"} onClick={() => setPanel("time")} className={cn("flex-1 rounded-md py-2 text-sm", panel === "time" ? "bg-surface-2 text-accent" : "text-ink-muted")}>{time}</button>
+            <button type="button" role="tab" aria-selected={panel === "date"} onClick={() => setPanel("date")} className={cn("flex-1 rounded-md py-2 text-sm", panel === "date" ? "bg-break-block text-break-block-ink" : "text-ink-muted")}>{date || "选择日期"}</button>
+            <button ref={timeTabRef} type="button" role="tab" aria-selected={panel === "time"} onClick={() => setPanel("time")} className={cn("flex-1 rounded-md py-2 text-sm", panel === "time" ? "bg-break-block text-break-block-ink" : "text-ink-muted")}>{time}</button>
           </div>
           {panel === "date" ? (
             <Calendar value={date} onSelect={(nextDate) => {
@@ -53,9 +53,13 @@ export const DateTimeInput = forwardRef<HTMLButtonElement, DateTimeInputProps>(
               timeTabRef.current?.focus({ preventScroll: true });
             }} onClear={allowEmpty ? () => commit("") : undefined} />
           ) : (
+            <div className="shrink-0">
+            {date && date !== value.split("T")[0] && <button type="button" className="mb-2 h-9 w-full rounded-lg bg-break-block text-xs text-break-block-ink"
+              onClick={()=>commit(date+"T"+time)}>保留原时间 {time}</button>}
             <TimePickerPanel value={time} onSelect={(nextTime) =>
               commit(`${date || toDateStr(new Date())}T${nextTime}`)
             } />
+            </div>
           )}
         </PickerPanel>
       </div>

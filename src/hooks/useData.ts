@@ -182,6 +182,7 @@ function invalidateAgentSchedule(qc: ReturnType<typeof useQueryClient>) {
 
 export function usePrepareAgentSchedule() {
   return useMutation({
+    networkMode: "always",
     mutationFn: (changes: AgentScheduleChange[]) =>
       api.prepareAgentSchedule(changes),
   });
@@ -190,6 +191,7 @@ export function usePrepareAgentSchedule() {
 export function useApplyAgentSchedule() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: (proposalId: string) => api.applyAgentSchedule(proposalId),
     onSuccess: () => {
       invalidateAgentSchedule(qc);
@@ -200,6 +202,7 @@ export function useApplyAgentSchedule() {
 
 export function useCancelAgentSchedule() {
   return useMutation({
+    networkMode: "always",
     mutationFn: (proposalId: string) => api.cancelAgentSchedule(proposalId),
   });
 }
@@ -207,6 +210,7 @@ export function useCancelAgentSchedule() {
 export function useUndoAgentSchedule() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: (operationId: string) => api.undoAgentSchedule(operationId),
     onSuccess: () => {
       invalidateAgentSchedule(qc);
@@ -251,6 +255,7 @@ function invalidateSchedule(qc: ReturnType<typeof useQueryClient>) {
 export function useCreateTask() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: (input: CreateTaskInput) => api.createTask(input),
     onSuccess: () => invalidateTasks(qc),
   });
@@ -455,6 +460,7 @@ export function useSetTaskProject() {
 export function useUserScheduleAction() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: (input: UserScheduleAction) =>
       api.applyUserScheduleAction(input),
     onSuccess: () => {
@@ -468,6 +474,7 @@ export function useUserScheduleAction() {
 export function useUndoUserScheduleAction() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: (operationId: string) =>
       api.undoUserScheduleAction(operationId),
     onSuccess: () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentEngineId, AgentMessage, AgentRequestResult, AgentScheduleChange, AgentScheduleProposal, AgentSession, FreeSlot, Task, TimeBlock, TimeBlockKind } from "../types";
 import { api } from "../api";
+import { LocalScheduleDialog } from "./LocalScheduleDialog";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/Select";
 import {
@@ -99,14 +100,34 @@ function proposalConflictLabels(proposal: AgentScheduleProposal, blocks: TimeBlo
 
 export function AgentSchedulerPanel({
   open,
+  hidden,
+  surface = "overlay",
   onOpenChange,
   tasks,
   onPreview,
   resetKey,
+  context,
 }: {
   open: boolean;
+  /**
+   * Whether the panel stays mounted while another pane is in front of it.
+   *
+   * The Agent and the task detail share one right rail. Switching the tab
+   * keeps the conversation and the unsent draft alive, so the panel is
+   * hidden instead of unmounted.
+   */
+  hidden?: boolean;
+  /**
+   * Where the panel is placed.
+   *
+   * `overlay` floats above the workspace and is used in narrow windows.
+   * `rail` fills the right rail of the workspace so the calendar keeps its
+   * width.
+   */
+  surface?: "overlay" | "rail";
   onOpenChange: (open: boolean) => void;
   tasks: Task[];
+  context?: { date: string; task?: Pick<Task, "id" | "title"> };
   resetKey: number;
   onPreview: (task: Task, initial: {
     date?: string;
@@ -117,6 +138,12 @@ export function AgentSchedulerPanel({
   }, options?: { createTask?: boolean; editBlock?: TimeBlock }) => void;
 }) {
   const [text, setText] = useState("");
+  const [localOpen, setLocalOpen] = useState(false);
+  useEffect(() => { if (!open || hidden) setLocalOpen(false); }, [open, hidden]);
+  const [submittedQuery, setSubmittedQuery] = useState(false);
+  const [contextDate, setContextDate] = useState<string | null>(null);
+  const [contextTaskId, setContextTaskId] = useState<string | null>(null);
+  const contextTask = tasks.find((task) => task.id === contextTaskId);
   const [result, setResult] = useState<AgentRequestResult | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +152,19 @@ export function AgentSchedulerPanel({
   const [streamedText, setStreamedText] = useState("");
   const [streamProgress, setStreamProgress] = useState("");
   const streamedTextRef = useRef("");
+  const running = useRef<string | null>(null);
+  const sessionRevision = useRef(0);
+  const stopped = useRef(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ content: string; saved: boolean; detail: string } | null>(null);
+  const [idleSeconds, setIdleSeconds] = useState(0);
+  useEffect(() => {
+    setIdleSeconds(0);
+    if (!parsing || streamedText) return;
+    const start = performance.now();
+    const timer = window.setInterval(() => setIdleSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [parsing, streamProgress, Boolean(streamedText)]);
   const panelContentElement = useRef<HTMLDivElement>(null);
   const chatHistoryElement = useRef<HTMLDivElement>(null);
   const shouldFollowLatestRef = useRef(true);
@@ -179,8 +219,8 @@ export function AgentSchedulerPanel({
     if (!open || sessionsLoaded.current) return;
     sessionsLoaded.current = true;
     void api.listAgentSessions().then(async (items) => {
-      setSessions(items);
       if (userInteractedRef.current) return;
+      setSessions(items);
       const latest = items.find((item) => item.messageCount > 0);
       if (latest) {
         const [history, access] = await Promise.all([
@@ -236,7 +276,7 @@ export function AgentSchedulerPanel({
 
   useEffect(() => {
     const content = panelContentElement.current;
-    if (!open || !content || messages.length === 0 || !shouldFollowLatestRef.current) return;
+    if (!open || !content || (!messages.length && !pending) || !shouldFollowLatestRef.current) return;
     const frame = window.requestAnimationFrame(() => {
       const proposal = generatedProposalElement.current;
       if (proposal) {
@@ -246,22 +286,69 @@ export function AgentSchedulerPanel({
         // Follow the conversation itself. Scrolling the whole panel to the
         // bottom can push the chat out of sight when the panel is taller
         // than the window.
-        chatHistoryElement.current?.scrollIntoView({ block: "nearest" });
+        chatHistoryElement.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [open, messages.length, streamedText, streamProgress, actionView, generatedProposal, deleteProposal, picker, result, reversibleOperations.length]);
+  }, [open, messages.length, pending, parsing, failure, streamedText, streamProgress, actionView, generatedProposal, deleteProposal, picker, result, reversibleOperations.length]);
 
-  async function parse() {
-    if (!text.trim() || parsing) return;
+  async function saveReply(sessionId: string, content: string, requestId: string) {
+    let message: AgentMessage;
+    try {
+      message = await api.appendAgentMessage(sessionId, "assistant", content);
+    } catch {
+      // A storage failure after generation must never rerun the model or its tools.
+      message = { id: requestId, sessionId, role: "assistant", content, createdAt: new Date().toISOString() };
+      setError("回复仅保留在当前窗口，未能保存到会话。");
+    }
+    setMessages(current => [...current, message]);
+  }
+
+  async function parse(retry?: NonNullable<typeof failure>) {
+    if ((!retry && !text.trim()) || running.current || parsing) return;
+    const started = performance.now();
+    const requestId = globalThis.crypto?.randomUUID?.();
+    if (!requestId) {
+      setError("当前环境无法安全创建 Agent 请求标识");
+      return;
+    }
+    sessionRevision.current++;
+    running.current = requestId;
+    stopped.current = false;
     userInteractedRef.current = true;
     shouldFollowLatestRef.current = true;
-    const submittedDraft = text;
-    const requestText = text.trim();
-    if (generatedProposal) await cancelGeneratedProposal();
-    if (deleteProposal) await cancelDeleteProposal();
+    const references = [
+      contextDate && `日期：${contextDate}`,
+      contextTask && `任务：${JSON.stringify(contextTask.title)}（ID：${contextTask.id}）`,
+    ].filter(Boolean);
+    const requestText = retry?.content ?? (references.length
+      ? `${text.trim()}\n\n附加上下文\n${references.join("\n")}`
+      : text.trim());
+    let session = sessions.find((item) => item.id === activeSessionId);
+    let saved = retry?.saved ?? false;
+    if (saved && session?.engine !== currentEngine) {
+      running.current = null;
+      setError("会话提供方已变化，请切回原提供方后重试。");
+      return;
+    }
+    if (!saved && session?.engine !== currentEngine) {
+      session = undefined;
+      setMessages([]);
+      setActiveSessionId(null);
+      setAuthorizedTaskIds([]);
+    }
+    setSubmittedQuery(isScheduleQuery(requestText));
+    if (!retry) {
+      setText("");
+      setContextDate(null);
+      setContextTaskId(null);
+    }
+    setPending(saved ? null : requestText);
+    setFailure(null);
     setError(null);
-    setAgentAnnouncement("正在连接日程 Agent…");
+    setAgentAnnouncement("正在处理消息。");
+    setResult(null);
+    setSelectedId(null);
     setCreateTaskTitle("");
     setActionView(null);
     setSelectedActionBlockId(null);
@@ -269,32 +356,40 @@ export function AgentSchedulerPanel({
     setParsing(true);
     streamedTextRef.current = "";
     setStreamedText("");
-    setStreamProgress("正在连接 Agent…");
-    const requestId = globalThis.crypto?.randomUUID?.();
-    if (!requestId) {
-      setParsing(false);
-      setError("当前环境无法安全创建 Agent 请求标识");
-      setAgentAnnouncement("Agent 请求失败：当前环境无法安全创建请求标识。");
-      return;
-    }
+    setStreamProgress("");
     setActiveRequestId(requestId);
-    let session = sessions.find((item) => item.id === activeSessionId);
+    let preparedMs: number | undefined;
+    let firstTextMs: number | undefined;
+    let replyMs: number | undefined;
     try {
-      if (!session || session.engine !== currentEngine) {
-        session = await api.createAgentSession(currentEngine);
-        setSessions((current) => [session!, ...current]);
-        setActiveSessionId(session.id);
-        setMessages([]);
-        setAuthorizedTaskIds(await api.listAgentTaskContentAccess(session.id));
+      if (generatedProposal) await cancelGeneratedProposal();
+      if (deleteProposal) await cancelDeleteProposal();
+      if (!session) {
+        const created = await api.createAgentSession(currentEngine);
+        session = created;
+        setSessions((current) => [created, ...current]);
+        setActiveSessionId(created.id);
+        // A new session cannot have previous task grants.
+        setAuthorizedTaskIds([]);
       }
-      const userMessage = await api.appendAgentMessage(session.id, "user", requestText);
-      setMessages((current) => [...current, userMessage]);
+      if (!saved) {
+        const userMessage = await api.appendAgentMessage(session.id, "user", requestText);
+        saved = true;
+        setPending(null);
+        setMessages((current) => [...current, userMessage]);
+      }
+      preparedMs = performance.now() - started;
+      if (stopped.current) throw new Error("Agent 请求已取消");
+      let accepting = true;
       const parsed = await api.parseAgentRequest(requestText, session.id, requestId, (event) => {
+        if (!accepting || stopped.current) return;
         if (event.type === "textDelta") {
+          if (!event.text) return;
           const isFirstTextDelta = streamedTextRef.current.length === 0;
           streamedTextRef.current += event.text;
           setStreamedText(streamedTextRef.current);
-          setStreamProgress("正在生成回复…");
+          firstTextMs ??= performance.now() - started;
+          setStreamProgress("");
           if (isFirstTextDelta) setAgentAnnouncement("正在生成 Agent 回复…");
         } else if (event.type === "toolStarted") {
           const labels: Record<string, string> = {
@@ -308,7 +403,10 @@ export function AgentSchedulerPanel({
           setStreamProgress("日程数据已就绪…");
           setAgentAnnouncement("日程数据已就绪，正在整理回复。");
         }
-      });
+      }).finally(() => { accepting = false; });
+      if (stopped.current) throw new Error("Agent 请求已取消");
+      replyMs = performance.now() - started;
+      setActiveRequestId(null);
       setResult(parsed);
       setSelectedId(parsed.candidates[0]?.taskId ?? null);
       const queryDate = parsed.intent.date ?? localToday();
@@ -365,36 +463,34 @@ export function AgentSchedulerPanel({
           emptyText: parsed.toolResponse.slots.length === 0 ? "没有符合条件的空档" : undefined,
         });
       }
-      const assistantMessage = await api.appendAgentMessage(
-        session.id,
-        "assistant",
-        responseText,
-      );
-      setMessages((current) => [...current, assistantMessage]);
-      setSessions(await api.listAgentSessions());
-      setText((current) => current === submittedDraft ? "" : current);
+      if (responseText) firstTextMs ??= performance.now() - started;
+      setStreamProgress("");
+      setStreamedText(responseText);
+      await saveReply(session.id, responseText, requestId);
       setAgentAnnouncement("Agent 回复已完成，可在对话记录中查看。");
     } catch (err) {
-      const message = agentErrorMessage(err, "解析失败，请重试");
-      const cancelled = message.includes("Agent 请求已取消");
-      setAgentAnnouncement(cancelled ? "已停止生成。" : `Agent 请求失败：${message}`);
-      setError(cancelled ? null : message);
-      if (session) {
-        try {
-          const assistantMessage = await api.appendAgentMessage(
-            session.id,
-            "assistant",
-            cancelled
-              ? (streamedTextRef.current.trim() ? `${streamedTextRef.current.trim()}\n\n（已停止生成）` : "已停止生成。")
-              : `这次请求没有完成：${message}`,
-          );
-          setMessages((current) => [...current, assistantMessage]);
-          setSessions(await api.listAgentSessions());
-        } catch {
-          // Preserve the visible provider error if history storage is unavailable.
-        }
+      const detail = agentErrorMessage(err, "解析失败，请重试");
+      const cancelled = saved && (stopped.current || detail.includes("Agent 请求已取消"));
+      if (!cancelled) {
+        setFailure({ content: requestText, saved, detail });
+        setAgentAnnouncement(saved ? "获取回复失败，可重试。" : "消息保存失败，可重试。");
+      } else if (session) {
+        const content = [streamedTextRef.current.trim(), "已停止生成。"].filter(Boolean).join("\n\n");
+        setAgentAnnouncement("已停止生成。");
+        await saveReply(session.id, content, requestId);
       }
     } finally {
+      console.debug("[Agent timing]", { requestId, preparedMs, firstTextMs, replyMs, totalMs: performance.now() - started });
+      running.current = null;
+      if (saved) {
+        // Refresh titles outside the send path. Ignore late results from earlier turns.
+        const revision = ++sessionRevision.current;
+        void api.listAgentSessions().then(items => {
+          if (revision === sessionRevision.current) setSessions(items);
+        }).catch(() => {
+          if (revision === sessionRevision.current) setError("会话列表刷新失败");
+        });
+      }
       setActiveRequestId(null);
       setParsing(false);
       setStreamedText("");
@@ -405,9 +501,15 @@ export function AgentSchedulerPanel({
   async function stopGeneration() {
     if (!activeRequestId) return;
     try {
+      stopped.current = true;
+      setActiveRequestId(null);
       await api.cancelAgentRequest(activeRequestId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "停止 Agent 请求失败");
+      if (running.current === activeRequestId) {
+        stopped.current = false;
+        setActiveRequestId(activeRequestId);
+        setError(err instanceof Error ? err.message : "停止 Agent 请求失败");
+      }
     }
   }
 
@@ -417,6 +519,8 @@ export function AgentSchedulerPanel({
     if (generatedProposal) await api.cancelAgentSchedule(generatedProposal.proposal.id).catch(() => undefined);
     setGeneratedProposal(null);
     if (deleteProposal) await cancelDeleteProposal();
+    setFailure(null);
+    setPending(null);
     setActiveSessionId(sessionId || null);
     setResult(null);
     setSelectedId(null);
@@ -444,7 +548,7 @@ export function AgentSchedulerPanel({
   }
   async function newConversation() {
     userInteractedRef.current = true;
-    if (!activeSessionId && !result && !generatedProposal && !deleteProposal) return;
+    if (!activeSessionId && !result && !generatedProposal && !deleteProposal && !failure) return;
     setError(null);
     await selectSession("");
   }
@@ -488,10 +592,13 @@ export function AgentSchedulerPanel({
   }
 
   async function clearHistory() {
+    sessionRevision.current++;
     try {
       if (generatedProposal) await api.cancelAgentSchedule(generatedProposal.proposal.id).catch(() => undefined);
       setGeneratedProposal(null);
       await api.clearAgentHistory();
+      setFailure(null);
+      setPending(null);
       setSessions([]);
       setActiveSessionId(null);
       setMessages([]);
@@ -530,6 +637,9 @@ export function AgentSchedulerPanel({
   }
 
   async function runAction(kind: AgentActionKind) {
+    sessionRevision.current++;
+    setFailure(null);
+    setPending(null);
     shouldFollowLatestRef.current = true;
     setError(null);
     setResult(null);
@@ -723,6 +833,43 @@ export function AgentSchedulerPanel({
     carryover: "没有遗留事项",
   };
 
+  // The rail is narrower than the floating card, so the session picker and
+  // the panel actions move to their own row instead of squeezing the title.
+  const headerControls = (
+    <div className="flex shrink-0 items-center gap-0.5">
+      <div
+        data-agent-session-select
+        data-agent-session-value={activeSessionId ?? "__new_conversation__"}
+        className={surface === "rail" ? "min-w-0 flex-1" : undefined}
+      >
+        <Select
+          ariaLabel="Agent 历史会话"
+          value={activeSessionId ?? "__new_conversation__"}
+          onValueChange={(value) => void selectSession(value === "__new_conversation__" ? "" : value)}
+          disabled={parsing}
+          compact
+          contentClassName="flex max-h-[min(16rem,var(--radix-select-content-available-height))] max-w-[min(18rem,calc(100vw-24px))] flex-col"
+          className={surface === "rail" ? "h-7 w-full min-w-0 text-[11px]" : "h-7 max-w-[104px] text-[11px]"}
+          options={[
+            { value: "__new_conversation__", label: "新对话" },
+            ...sessions
+              .filter((session) => session.id === activeSessionId || session.messageCount > 0)
+              .map((session) => ({ value: session.id, label: session.title })),
+          ]}
+        />
+      </div>
+      <Button variant="ghost" size="iconSm" aria-label="新建 Agent 会话" title="新建会话" onClick={() => void newConversation()} disabled={parsing}>
+        <Sparkles className="h-3.5 w-3.5" />
+      </Button>
+      <Button variant="ghost" size="iconSm" data-agent-clear-history aria-label="清空历史" title="清空历史" onClick={() => setClearHistoryOpen(true)} disabled={sessions.length === 0 || parsing}>
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+      <Button variant="ghost" size="iconSm" aria-label="关闭 Agent" title="关闭" onClick={() => onOpenChange(false)}>
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+
   return (
     <>
     <Presence>
@@ -731,55 +878,34 @@ export function AgentSchedulerPanel({
       key="agent-panel"
       id="agent-scheduler-panel"
       data-agent-panel
+      data-agent-surface={surface}
       role="dialog"
       aria-label="Agent 安排"
-      className="fixed bottom-24 right-5 z-[125] flex max-h-[calc(100dvh-8rem)] min-h-0 w-[420px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-4 text-ink shadow-[0_0_0_1px_var(--hairline-08),0_24px_80px_var(--shadow-drop-22)]"
+      style={hidden ? { display: "none" } : undefined}
+      className={
+        surface === "rail"
+          ? "flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden bg-surface p-4 text-ink"
+          : "fixed bottom-24 right-5 z-[125] flex max-h-[calc(100dvh-8rem)] min-h-0 w-[420px] max-w-[calc(100vw-40px)] flex-col gap-3 overflow-hidden rounded-2xl border border-line bg-surface p-4 text-ink shadow-[0_0_0_1px_var(--hairline-08),0_24px_80px_var(--shadow-drop-22)]"
+      }
     >
       <div data-agent-announcement role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {agentAnnouncement}
       </div>
-      <div className="flex items-center gap-2 border-b border-line pb-2.5">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
-          <CalendarClock className="h-4 w-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[13px] font-semibold leading-tight">日程 Agent</span>
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+      <div className={surface === "rail" ? "flex flex-col gap-2 border-b border-line pb-2.5" : "flex flex-col border-b border-line pb-2.5"}>
+        <div className="flex flex-1 items-center gap-2">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
+            <CalendarClock className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[13px] font-semibold leading-tight">日程 Agent</span>
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+            </div>
+            <div className="truncate text-[10.5px] leading-tight text-ink-faint">{sourceLabel}</div>
           </div>
-          <div className="truncate text-[10.5px] leading-tight text-ink-faint">{sourceLabel}</div>
+          {surface !== "rail" && headerControls}
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <div
-            data-agent-session-select
-            data-agent-session-value={activeSessionId ?? "__new_conversation__"}
-          >
-            <Select
-              ariaLabel="Agent 历史会话"
-              value={activeSessionId ?? "__new_conversation__"}
-              onValueChange={(value) => void selectSession(value === "__new_conversation__" ? "" : value)}
-              disabled={parsing}
-              compact
-              contentClassName="flex max-h-[min(16rem,var(--radix-select-content-available-height))] max-w-[min(18rem,calc(100vw-24px))] flex-col"
-              className="h-7 max-w-[104px] text-[11px]"
-              options={[
-                { value: "__new_conversation__", label: "新对话" },
-                ...sessions
-                  .filter((session) => session.id === activeSessionId || session.messageCount > 0)
-                  .map((session) => ({ value: session.id, label: session.title })),
-              ]}
-            />
-          </div>
-          <Button variant="ghost" size="iconSm" aria-label="新建 Agent 会话" title="新建会话" onClick={() => void newConversation()} disabled={parsing}>
-            <Sparkles className="h-3.5 w-3.5" />
-          </Button>
-          <Button variant="ghost" size="iconSm" data-agent-clear-history aria-label="清空历史" title="清空历史" onClick={() => setClearHistoryOpen(true)} disabled={sessions.length === 0 || parsing}>
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-          <Button variant="ghost" size="iconSm" aria-label="关闭 Agent" title="关闭" onClick={() => onOpenChange(false)}>
-            <X className="h-3.5 w-3.5" />
-          </Button>
-        </div>
+        {surface === "rail" && headerControls}
       </div>
 
       <div
@@ -792,7 +918,7 @@ export function AgentSchedulerPanel({
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-1"
       >
       <div ref={chatHistoryElement} data-agent-chat-history role="log" aria-label="Agent 对话记录" aria-live="off" aria-relevant="additions" className="flex shrink-0 flex-col gap-2.5">
-        {messages.length === 0 ? (
+        {messages.length === 0 && !pending && !parsing ? (
           <div data-agent-empty-state className="rounded-xl border border-line bg-bg px-3 py-4 text-xs leading-relaxed text-ink-muted">
             <div className="mb-1 font-medium text-ink">你好，我可以帮你规划日程。</div>
             <div>你可以查询安排、查找空档或提出调整要求。任何日程变更都会先展示方案，等你确认后再执行。</div>
@@ -808,17 +934,26 @@ export function AgentSchedulerPanel({
                   : "self-start rounded-bl-sm bg-surface-2 text-ink"
               }`}
             >
-              {message.content}
+              {message.role === "assistant" && /<\s*\/?\s*[|｜]\s*[|｜]\s*DSML\s*[|｜]\s*[|｜]/u.test(message.content)
+                ? "这条回复包含未解析的工具调用。请检查模型端点或切换 Agent 提供方后重试。"
+                : message.content}
             </div>
           ))
         )}
-          {parsing && <>
-            {streamedText && <div data-agent-stream-output aria-hidden="true" className="max-w-[88%] self-start whitespace-pre-wrap break-words rounded-xl rounded-bl-sm bg-surface-2 px-3 py-2 text-xs leading-relaxed text-ink">{streamedText}<span className="animate-pulse">▍</span></div>}
-            <div data-agent-progress aria-hidden="true" className="flex items-center gap-1.5 self-start px-1 text-[11px] text-ink-faint">
-              <span className="h-2 w-2 shrink-0 animate-spin rounded-full border border-line-strong border-t-accent" />
-              {streamProgress || "正在理解你的安排…"}
-            </div>
-          </>}
+        {pending && <div data-agent-message="user" data-pending className="max-w-[88%] self-end whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-accent-solid px-3 py-2 text-xs leading-relaxed text-white">{pending}</div>}
+        {parsing && streamedText && <div data-agent-stream-output aria-hidden="true" className="max-w-[88%] self-start whitespace-pre-wrap break-words rounded-xl rounded-bl-sm bg-surface-2 px-3 py-2 text-xs leading-relaxed text-ink">{streamedText}<span className="motion-safe:animate-pulse">▍</span></div>}
+        {parsing && (!streamedText || streamProgress) && (
+          <div data-agent-progress aria-hidden="true" className="flex min-h-6 items-center gap-1.5 self-start px-1 text-[11px] text-ink-faint">
+            <span className="agent-dots"><i /><i /><i /></span>
+            {streamProgress || (idleSeconds >= 1 ? "正在思考…" : "")}
+            {idleSeconds >= 10 && ` 已等待 ${idleSeconds} 秒`}
+          </div>
+        )}
+        {failure && <div className="self-start text-xs text-ink-muted">
+          {failure.saved ? "暂时无法获取回复" : "消息未保存"}
+          <Button size="xs" variant="ghost" onClick={() => void parse(failure)}>{failure.saved ? "重新尝试" : "重新发送"}</Button>
+          <details className="break-words"><summary className="cursor-pointer">查看详情</summary>{failure.detail}</details>
+        </div>}
         <Presence>
         {actionView && (
           <MotionItem
@@ -996,7 +1131,7 @@ export function AgentSchedulerPanel({
       </Presence>
 
       <Presence>
-        {result && !isScheduleQuery(text.trim()) && result.candidates.length === 0 && (
+        {result && !submittedQuery && result.candidates.length === 0 && (
         <MotionItem key="no-candidates" data-agent-create-task className="flex flex-col gap-2 rounded-lg bg-surface-2 px-3 py-3 text-xs text-ink-muted">
           <div>没有匹配到已有任务。你可以调整关键词，也可以在确认日程时一并新建任务。</div>
           <div className="flex gap-2">
@@ -1072,7 +1207,7 @@ export function AgentSchedulerPanel({
       </Presence>
 
       <Presence>
-      {result && !isScheduleQuery(text.trim()) && result.candidates.length > 0 && (
+      {result && !submittedQuery && result.candidates.length > 0 && (
         <MotionItem key="agent-candidates" className="flex flex-col gap-1.5">
           {result.candidates.map((candidate) => {
             const task =
@@ -1149,7 +1284,7 @@ export function AgentSchedulerPanel({
       </Presence>
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-2.5">
+      <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-2.5 max-[1000px]:gap-1">
       <div className="flex items-center gap-1.5">
         {AGENT_ACTIONS.slice(0, 3).map((action) => (
           <button
@@ -1195,6 +1330,24 @@ export function AgentSchedulerPanel({
           )}
         </div>
       </div>
+      <div className="flex flex-wrap gap-1">
+        <Button size="xs" variant="outline" disabled={parsing || !!generatedProposal || !!deleteProposal}
+          onClick={() => setLocalOpen(true)}>
+          <CalendarClock className="size-3.5" />一句话安排
+        </Button>
+      {context && <div className="flex min-w-0 flex-wrap gap-1" aria-label="随下一条消息发送的上下文">
+        <Button size="xs" variant="ghost" disabled={parsing}
+          aria-pressed={contextDate !== null}
+          onClick={() => setContextDate(contextDate ? null : context.date)}>
+          {contextDate ? `移除日期 ${contextDate}` : `附上日期 ${context.date}`}
+        </Button>
+        {(contextTask || context.task) && <Button size="xs" variant="ghost" disabled={parsing}
+          aria-pressed={!!contextTask} className="max-w-full"
+          onClick={() => setContextTaskId(contextTask ? null : context.task?.id ?? null)}>
+          <span className="truncate">{contextTask ? `移除任务 ${contextTask.title}` : `附上任务 ${context.task?.title}`}</span>
+        </Button>}
+      </div>}
+      </div>
       <textarea
         data-agent-input
         value={text}
@@ -1202,7 +1355,7 @@ export function AgentSchedulerPanel({
         onKeyDown={handleKeyDown}
         placeholder="说说你想查询或调整什么日程…"
         rows={2}
-        autoFocus
+        autoFocus={!hidden}
         className="w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--ring-accent-12)]"
       />
       <div className="flex items-center gap-2">
@@ -1225,12 +1378,7 @@ export function AgentSchedulerPanel({
             </MotionItem>
           )}
         </Presence>
-        {parsing && (
-          <span data-agent-status className="text-[11px] text-ink-faint">
-            {streamProgress || "正在处理…"}
-          </span>
-        )}
-        <span className="ml-auto shrink-0 text-[10px] text-ink-faint">Enter 发送 · Shift+Enter 换行</span>
+        <span className="ml-auto shrink-0 text-[10px] text-ink-faint">{parsing ? "可继续输入，回复结束后发送" : "Enter 发送 · Shift+Enter 换行"}</span>
       </div>
       <Presence>
         {error && <MotionError key="agent-error"><div data-agent-error className="text-xs text-danger">{error}</div></MotionError>}
@@ -1239,6 +1387,7 @@ export function AgentSchedulerPanel({
     </MotionPanel>
     )}
     </Presence>
+    {localOpen && open && !hidden && <LocalScheduleDialog tasks={tasks} initial={text} onClose={() => setLocalOpen(false)} />}
     <ConfirmDialog
       open={clearHistoryOpen}
       onOpenChange={setClearHistoryOpen}

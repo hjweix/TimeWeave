@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import type {
+  Task,
   TimeBlock,
   TimeBlockKind,
   TimeBlockStatus,
@@ -8,7 +9,6 @@ import type {
 import {
   assignLanes,
   heightForBlock,
-  HOUR_HEIGHT,
   LAST_VALID_MINUTE,
   MINUTES_PER_DAY,
   PX_PER_MINUTE,
@@ -22,14 +22,21 @@ import {
   dateTimeFromMinutes,
   dateOfDateTime,
   durationMinutes,
+  formatClock,
   formatDateHeading,
   formatMinutes,
   minutesOfDateTime,
   timeOfMinutes,
+  toDateStr,
 } from "../lib/time";
-import { minutesFromClock } from "../lib/dateTime";
+import { DraftBlock, EditorPreview } from "./SchedulePreview";
+import { ScheduleRange } from "./ScheduleRange";
+import { formatOverdueDuration } from "../lib/dateTime";
 import { selectCarryover } from "../lib/carryover";
+import { dayLayoutBlock } from "../lib/timeLandscape";
+import { freeWindows } from "../lib/trialSlots";
 import { formatErrorMessage } from "../lib/errorMessage";
+import { taskDescriptionPreview } from "../lib/taskDescriptionPreview";
 import { findCopySlot } from "../lib/copySlot";
 import { toast } from "sonner";
 import {
@@ -46,10 +53,8 @@ import { overlayVariants } from "../lib/motion";
 import { RepeatSettings, type Cadence } from "./RepeatSettings";
 import {
   Button,
-  DurationSelect,
   Input,
   Select,
-  TimeInput,
 } from "./ui/FormControls";
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/Popover";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -60,9 +65,7 @@ import {
   ChevronUp,
   Circle,
   Flag,
-  Repeat2,
   Tags,
-  Plus,
 } from "lucide-react";
 import {
   MotionCollapse,
@@ -118,29 +121,55 @@ function weekdaysFor(
   return custom;
 }
 
-const QUICK_CREATE_KIND_LABELS: Record<TimeBlockKind, string> = {
-  focus: "专注",
-  meeting: "会议",
-  interruption: "中断",
-  break: "休息",
-  routine: "日常",
-};
+function SplitPreview({ block, range, pixelsPerMinute }: {
+  block: TimeBlock;
+  range: { startMinutes: number; endMinutes: number };
+  pixelsPerMinute: number;
+}) {
+  const start = minutesOfDateTime(block.startAt);
+  const end = minutesOfDateTime(block.endAt);
+  const segments = [
+    { label: "前段", start, end: range.startMinutes },
+    { label: "插入", start: range.startMinutes, end: range.endMinutes },
+    { label: "后段", start: range.endMinutes, end },
+  ];
+  if (segments[0].end - start < SNAP_MINUTES || end - segments[2].start < SNAP_MINUTES || range.endMinutes <= range.startMinutes) return null;
+  return (
+    <div data-split-preview className="pointer-events-none absolute inset-0 z-30">
+      <div className="absolute inset-x-0 bottom-full flex flex-wrap gap-x-2 gap-y-0.5 rounded-md bg-surface px-2 py-1 text-[10px] font-medium tabular-nums text-ink shadow-md">
+        {segments.map((segment) => (
+          <span key={segment.label} className={segment.label === "插入" ? "text-accent-strong" : ""}>
+            {segment.label} {timeOfMinutes(segment.start)}–{timeOfMinutes(segment.end)}
+          </span>
+        ))}
+      </div>
+      {segments.map((segment) => (
+        <div
+          key={segment.label}
+          className={`absolute inset-x-1 rounded-sm border border-accent/60 ${segment.label === "插入" ? "border-dashed bg-accent/20" : "bg-surface/15"}`}
+          style={{
+            top: (segment.start - start) * pixelsPerMinute,
+            height: (segment.end - segment.start) * pixelsPerMinute,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
 
-const QUICK_CREATE_REPEAT_LABELS: Record<
-  QuickCreateState["repeatMode"],
-  string
-> = {
-  daily: "每天",
-  weekly: "每周",
-  monthly: "每月",
-  yearly: "每年",
-  workdays: "工作日",
-  custom: "自定义",
-};
+function centerCurrentTime(scroller: HTMLElement, now: Date, pixelsPerMinute: number) {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  // The browser clamps the scroll position near the start and end of the day.
+  scroller.scrollTop = minutes * pixelsPerMinute - scroller.clientHeight / 2;
+}
 
 export function Timeline({
+  pixelsPerMinute = PX_PER_MINUTE,
+  returnToNowRequest, trialPreview, trialPreviewStart, hideCarryover = false,
+  onTrial, onQuiet, onReplan,
   dates,
   blocks,
+  tasks,
   visibleBlockIds,
   filterActive,
   animateChanges,
@@ -154,8 +183,17 @@ export function Timeline({
   onNavigateDate,
   onUndoableOperation,
 }: {
+  pixelsPerMinute?: number;
+  returnToNowRequest?: number;
+  trialPreview?: React.ReactNode;
+  trialPreviewStart?: number;
+  hideCarryover?: boolean;
   dates: string[];
+  onTrial?: () => void;
+  onQuiet: () => void;
+  onReplan?: () => void;
   blocks: TimeBlock[];
+  tasks?: Task[];
   visibleBlockIds: Set<string>;
   filterActive: boolean;
   animateChanges: boolean;
@@ -175,14 +213,23 @@ export function Timeline({
   onUndoableOperation: (operationId: string) => void;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const taskDetails = useMemo(() => new Map(tasks?.map((task) => [
+    task.id,
+    { description: taskDescriptionPreview(task.markdownContent), priority: task.priority },
+  ])), [tasks]);
   const { setNodeRef: setTimelineDropRef } = useDroppable({
     id: "timeline-grid-drop",
     data: { zone: "timeline" },
   });
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastNowRequest = useRef(returnToNowRequest);
+  const lastScale = useRef(pixelsPerMinute);
+  const spacious = dates.length === 1 && pixelsPerMinute > PX_PER_MINUTE;
+  const hourHeight = pixelsPerMinute * 60;
   /** The date range the scroll anchor was last applied to. */
   const anchoredRangeRef = useRef<string | null>(null);
   const suppressTaskOpenRef = useRef(false);
+  const tappedBlockRef = useRef<string | null>(null);
   const suppressQuickCreateRef = useRef(false);
   const [now, setNow] = useState(() => new Date());
   const [interactionError, setInteractionError] = useState<string | null>(null);
@@ -199,14 +246,29 @@ export function Timeline({
   const createScheduledTask = useCreateScheduledTask();
   const preferences = useAppPreferences();
   const allBlocksQuery = useAllTimeBlocks();
+  const draftLate = !!quickCreate && quickCreate.minutes + quickCreate.duration > LAST_VALID_MINUTE;
+  const draftDate = quickCreate?.repeatEnabled && quickCreate.repeatMode === "custom"
+    ? quickCreate.repeatStartDate ?? quickCreate.date : quickCreate?.date ?? "";
+  const draftLeft = dates.length === 1 || dates.indexOf(draftDate) < dates.length / 2;
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (!quickCreate || !node) return;
+    const top = quickCreate.minutes * pixelsPerMinute;
+    const bottom = Math.min(quickCreate.minutes + quickCreate.duration, LAST_VALID_MINUTE) * pixelsPerMinute;
+    if (top < node.scrollTop || bottom > node.scrollTop + node.clientHeight) {
+      node.scrollTop = Math.max(0, top - node.clientHeight * .22);
+    }
+  }, [quickCreate?.minutes, quickCreate?.duration, pixelsPerMinute]);
+
   const quickCreateEditorKeyRef = useRef(0);
   const quickCreateMarkdownReaderRef = useRef<(() => string) | null>(null);
   const registerQuickCreateMarkdownReader = useCallback((reader: (() => string) | null) => {
     quickCreateMarkdownReaderRef.current = reader;
   }, []);
-  const todayDate = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
+  const todayDate = toDateStr(now);
   const carryover = selectCarryover(allBlocksQuery.data ?? [], todayDate);
   const topLevel = blocks.filter((block) => visibleBlockIds.has(block.id));
+  const sourceById = new Map(topLevel.map(block => [block.id, block]));
 
   function suppressTaskOpen() {
     suppressTaskOpenRef.current = true;
@@ -224,6 +286,7 @@ export function Timeline({
     handlePointerUp,
     cancelBlockInteraction,
   } = useTimelineBlockInteraction({
+    pixelsPerMinute,
     blocks,
     visibleBlocks: topLevel,
     moveTimeBlock: async ({ id, newStart, newEnd }) => {
@@ -252,6 +315,16 @@ export function Timeline({
     },
     onInteractionError: (error) => setInteractionError(errorMessage(error)),
     onCommitStart: suppressTaskOpen,
+    onTapBlock: (id, trigger) => {
+      if (suppressTaskOpenRef.current) return;
+      const block = blocks.find(value => value.id === id);
+      if (!block) return;
+      tappedBlockRef.current = id;
+      requestAnimationFrame(() => { if (tappedBlockRef.current === id) tappedBlockRef.current = null; });
+      setQuickCreate(null);
+      onSelectBlock(block.id);
+      onSelectTask(block.taskId, trigger, block.id);
+    },
   });
 
   const {
@@ -269,6 +342,7 @@ export function Timeline({
     cancelInsertMode: clearInsertMode,
     cancelGridSelection,
   } = useTimelineGridSelection({
+    pixelsPerMinute,
     isBlockDragActive: !!drag,
     isQuickCreateSuppressed: () => suppressQuickCreateRef.current,
     onOpenQuickCreate: ({ date, minutes, duration, insertIntoBlockId }) => {
@@ -278,7 +352,7 @@ export function Timeline({
     onCommitStart: suppressTaskOpen,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
     const rangeKey = dates.join("|");
@@ -288,17 +362,38 @@ export function Timeline({
     if (anchoredRangeRef.current === rangeKey) return;
     anchoredRangeRef.current = rangeKey;
     const now = new Date();
-    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const anchorMinutes = dates.includes(localToday)
-      ? Math.max(0, now.getHours() * 60 + now.getMinutes() - 60)
-      : 8 * 60;
-    // The frame is deliberately not cancelled on cleanup: React StrictMode
-    // runs the effect twice and would cancel the very frame the second run
-    // is meant to keep. A stale frame on an unmounted scroller is harmless.
-    requestAnimationFrame(() => {
-      scroller.scrollTop = anchorMinutes * PX_PER_MINUTE;
-    });
+    const localToday = toDateStr(now);
+    // Anchor before paint so a pending frame cannot undo a hill click.
+    if (dates.includes(localToday)) centerCurrentTime(scroller, now, pixelsPerMinute);
+    else scroller.scrollTop = 8 * 60 * pixelsPerMinute;
   }, [dates.join("|")]);
+
+  // Preserve the visible minute when density changes; never commit a pointer
+  // interaction using two different time scales.
+  useEffect(() => {
+    const previous = lastScale.current;
+    if (previous === pixelsPerMinute) return;
+    lastScale.current = pixelsPerMinute;
+    cancelBlockInteraction("density-change");
+    cancelGridSelection();
+    const scroller = scrollRef.current;
+    if (scroller) {
+      const minute = (scroller.scrollTop + scroller.clientHeight / 2) / previous;
+      scroller.scrollTop = minute * pixelsPerMinute - scroller.clientHeight / 2;
+    }
+  }, [pixelsPerMinute]);
+
+  useEffect(() => {
+    if (returnToNowRequest === undefined || returnToNowRequest === lastNowRequest.current) return;
+    lastNowRequest.current = returnToNowRequest;
+    returnToNow();
+  }, [returnToNowRequest]);
+
+  useEffect(() => {
+    if (trialPreviewStart === undefined || !trialPreview || dates.length !== 1) return;
+    const scroller = scrollRef.current;
+    if (scroller) scroller.scrollTop = trialPreviewStart * pixelsPerMinute - scroller.clientHeight * .42;
+  }, [trialPreviewStart, pixelsPerMinute, dates.join("|"), !!trialPreview]);
 
   useEffect(() => {
     if (!searchTargetId || !blocks.some((block) => block.id === searchTargetId)) return;
@@ -346,11 +441,10 @@ export function Timeline({
     if (!quickCreate) quickCreateEditorKeyRef.current += 1;
     setQuickCreate((current) => {
       if (current) {
-        const nextDuration = duration ?? current.duration;
         return {
           ...current,
           date,
-          minutes: Math.max(0, Math.min(minutes, LAST_VALID_MINUTE - nextDuration)),
+          minutes: Math.max(0, Math.min(minutes, LAST_VALID_MINUTE - SNAP_MINUTES)),
           insertIntoBlockId,
           ...(duration === undefined ? {} : { duration }),
         };
@@ -358,7 +452,7 @@ export function Timeline({
       const initialDuration = duration ?? preferences.data?.defaultDurationMinutes ?? 60;
       return {
         date,
-        minutes: Math.max(0, Math.min(minutes, LAST_VALID_MINUTE - initialDuration)),
+        minutes: Math.max(0, Math.min(minutes, LAST_VALID_MINUTE - SNAP_MINUTES)),
         title: "",
         markdownContent: "",
         showDetails: false,
@@ -429,12 +523,12 @@ export function Timeline({
       ? Math.round((now.getHours() * 60 + now.getMinutes()) / SNAP_MINUTES) *
         SNAP_MINUTES
       : 9 * 60;
-    const safeMinutes = Math.max(0, Math.min(LAST_VALID_MINUTE - 60, minutes));
+    const safeMinutes = Math.max(0, Math.min(LAST_VALID_MINUTE - SNAP_MINUTES, minutes));
     openQuickCreate(dates[0], safeMinutes);
     requestAnimationFrame(() => {
       if (scrollRef.current) {
         scrollRef.current.scrollTop =
-          Math.max(0, safeMinutes - 60) * PX_PER_MINUTE;
+          Math.max(0, safeMinutes - 60) * pixelsPerMinute;
       }
     });
   }
@@ -458,13 +552,9 @@ export function Timeline({
       setQuickCreateError("请至少选择一个重复星期");
       return;
     }
-    const startMinutes = Math.min(
-      quickCreate.minutes,
-      LAST_VALID_MINUTE - quickCreate.duration,
-    );
-    const scheduleDate = quickCreate.repeatEnabled && quickCreate.repeatMode === "custom"
-      ? quickCreate.repeatStartDate ?? quickCreate.date
-      : quickCreate.date;
+    if (draftLate) return;
+    const startMinutes = quickCreate.minutes;
+    const scheduleDate = draftDate;
     try {
       await createScheduledTask.mutateAsync({
         title,
@@ -549,22 +639,94 @@ export function Timeline({
   }
 
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const showsToday = dates.includes(todayDate);
+  const dayToday = showsToday && dates.length === 1;
+  const occupied = dayToday ? blocks.flatMap(block => {
+    const layout = dayLayoutBlock(todayDate, block);
+    return layout ? [{ id: block.id, start: minutesOfDateTime(layout.startAt), end: minutesOfDateTime(layout.endAt) }] : [];
+  }) : [];
+  const gap = dayToday ? freeWindows(currentMinutes, occupied)[0] : undefined;
+  const available = gap?.start === currentMinutes ? gap.end - currentMinutes : 0;
+  const current = occupied.find(b => visibleBlockIds.has(b.id) && b.start <= currentMinutes && currentMinutes < b.end
+    && sourceById.get(b.id)?.status === "planned" && sourceById.get(b.id)?.taskStatus !== "completed");
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const focusing = !!focusId && focusId === current?.id;
+  useEffect(() => {
+    if (!focusing) { setFocusId(null); return; }
+    const exit = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('[role="dialog"],[role="menu"]')) setFocusId(null);
+    };
+    window.addEventListener("keydown", exit);
+    return () => window.removeEventListener("keydown", exit);
+  }, [focusing]);
+  const nextBlock = showsToday ? sortBlocksChronologically(topLevel.filter((block) =>
+    block.status === "planned" &&
+    block.taskStatus !== "completed" &&
+    block.taskStatus !== "cancelled" &&
+    dateOfDateTime(block.startAt) === todayDate &&
+    minutesOfDateTime(block.startAt) > currentMinutes,
+  ))[0] : undefined;
+
+  function returnToNow() {
+    const current = new Date();
+    setNow(current);
+    if (!dates.includes(toDateStr(current))) {
+      onNavigateDate(toDateStr(current));
+      return;
+    }
+    if (scrollRef.current) {
+      centerCurrentTime(scrollRef.current, current, pixelsPerMinute);
+    }
+  }
+
+  function openUpcoming(block: TimeBlock, trigger: HTMLButtonElement) {
+    const card = scrollRef.current?.querySelector<HTMLElement>(`[data-block-card="${CSS.escape(block.id)}"]`);
+    card?.scrollIntoView({ block: "center", inline: "nearest" });
+    onSelectTask(block.taskId, trigger, block.id);
+  }
+  // Keep the 14px badge inside the day without shifting the line or drag grid.
+  const lineY = currentMinutes * pixelsPerMinute;
+  const badgeY = Math.max(7, Math.min(lineY, 24 * hourHeight - 7));
   const nowIndicator = (
     <div
-      role="img"
-      aria-label={`当前时间，${timeOfMinutes(currentMinutes)}`}
       data-current-time-indicator
-      className="pointer-events-none absolute inset-x-0 z-30"
-      style={{ top: currentMinutes * PX_PER_MINUTE }}
+      className={`pointer-events-none absolute inset-x-0 ${dates.length === 1 ? "z-[5]" : "z-30"}`}
+      style={{ top: lineY }}
     >
-      <div className="h-px bg-danger/80" />
-      <span aria-hidden="true" className="absolute left-0 top-0 -translate-y-1/2 rounded-sm bg-danger px-1 py-0.5 text-[10px] font-semibold leading-none text-surface tabular-nums">
+      <div role="img" aria-label={`当前时间，${timeOfMinutes(currentMinutes)}`} className="h-px bg-danger/80" />
+      {available >= 30 && onTrial && !trialPreview && <button type="button"
+        onPointerDown={event => event.stopPropagation()}
+        onClick={onTrial}
+        className={`pointer-events-auto absolute left-2 rounded-full bg-surface px-3 py-1 text-xs font-medium text-break-block-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent ${spacious && currentMinutes >= 15 ? "bottom-1" : "top-1"}`}>
+        可用 {formatOverdueDuration(available)} · 试排
+      </button>}
+      <span aria-hidden="true" style={{ top: badgeY - lineY }} className="absolute left-0 -translate-y-1/2 rounded-sm bg-danger px-1 py-0.5 text-[10px] font-semibold leading-none text-surface tabular-nums">
         {timeOfMinutes(currentMinutes)}
       </span>
     </div>
   );
   return (
     <div className="relative flex h-full flex-1 flex-col overflow-hidden bg-surface">
+      {(returnToNowRequest === undefined || current || onReplan || nextBlock || (available > 0 && available < 30 && onTrial)) && <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line/70 px-3">
+        {returnToNowRequest === undefined && <Button size="sm" variant="ghost" className="min-h-10 shrink-0 text-ink-muted" onClick={returnToNow}>回到现在</Button>}
+        {current && <Button size="sm" variant="ghost" className="shrink-0 text-break-block-ink" aria-pressed={focusing}
+          onClick={() => setFocusId(focusing ? null : current.id)}>{focusing ? "退出专注" : "专注显示"}</Button>}
+        {available > 0 && available < 30 && onTrial && <Button size="xs" variant="ghost" className="shrink-0 text-break-block-ink" onClick={onTrial}>可用 {available} 分钟</Button>}
+        {onReplan && <Button size="sm" variant="ghost" onClick={onReplan}>今日重排</Button>}
+        {nextBlock && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto min-h-10 min-w-0 shrink gap-2 overflow-hidden text-ink-muted"
+            aria-label={`下一项，${formatClock(nextBlock.startAt)}，${nextBlock.taskTitle}`}
+            onClick={(event) => openUpcoming(nextBlock, event.currentTarget)}
+          >
+            <span className="shrink-0">下一项</span>
+            <span className="shrink-0 tabular-nums">{formatClock(nextBlock.startAt)}</span>
+            <span className="truncate font-medium text-ink">{nextBlock.taskTitle}</span>
+          </Button>
+        )}
+      </div>}
       {dates.length>1 && <div data-timeline-header className="flex h-9 shrink-0 border-b border-line/70 bg-surface text-xs" style={{paddingLeft:TIME_LABEL_WIDTH}}>
         {dates.map((date, index) => (
           <div key={date} id={`timeline-date-${date}`} title={date} className={`@container min-w-0 flex-1 truncate py-2 text-center ${index ? "border-l border-line/60" : ""}`}>
@@ -575,7 +737,7 @@ export function Timeline({
 
       <Presence>{interactionError&&<MotionError key="timeline-error"><div role="alert" className="border-b border-danger/20 bg-danger/5 px-4 py-2 text-xs text-danger">{interactionError}</div></MotionError>}</Presence>
       <Presence>
-        {carryover.totalCount > 0 && (
+        {!hideCarryover && carryover.totalCount > 0 && (
           <MotionItem
             key="carryover-bar"
             initial={animateChanges ? "hidden" : false}
@@ -615,9 +777,10 @@ export function Timeline({
                               key={item.id}
                               item={item}
                               today={todayDate}
-                              onSelect={() => {
+                              onSelect={(trigger) => {
                                 onSelectBlock(item.id);
                                 onNavigateDate(dateOfDateTime(item.startAt));
+                                onSelectTask(item.taskId, trigger, item.id);
                               }}
                               onComplete={() =>
                                 updateBlockSafely(item.id, {
@@ -645,7 +808,7 @@ export function Timeline({
           }}
           data-timeline-grid
           className="relative flex"
-          style={{ height: MINUTES_PER_DAY * PX_PER_MINUTE }}
+          style={{ height: MINUTES_PER_DAY * pixelsPerMinute }}
           onPointerMove={(event) => {
             if (event.target === event.currentTarget) handlePointerMove(event);
           }}
@@ -661,11 +824,11 @@ export function Timeline({
             className="relative shrink-0"
             style={{ width: TIME_LABEL_WIDTH }}
           >
-            {HOURS.map((h) => (
+            {HOURS.filter(h => dates.length !== 1 || dates[0] !== todayDate || Math.abs(h * 60 - currentMinutes) >= 15).map((h) => (
               <div
                 key={h}
-                className="absolute right-2 -translate-y-1/2 text-xs tabular-nums text-ink-muted"
-                style={{ top: h * HOUR_HEIGHT }}
+                className={`absolute right-2 text-xs tabular-nums text-ink-muted ${h === 0 ? "pt-0.5" : "-translate-y-1/2"}`}
+                style={{ top: h * hourHeight }}
               >
                 {String(h).padStart(2, "0")}:00
               </div>
@@ -686,8 +849,9 @@ export function Timeline({
                   if (drag?.kind === "move" && drag.blockId === b.id) {
                     return drag.targetDate === date;
                   }
-                  return dateOfDateTime(b.startAt) === date;
-                }),
+                  return dates.length === 1 || dateOfDateTime(b.startAt) === date;
+                }).map(b => dates.length === 1 ? dayLayoutBlock(date, b) : b)
+                  .filter((b): b is TimeBlock => b !== null),
               );
               const lanes = assignLanes(dayTop);
               const joinedMinutes = new Set<number>();
@@ -721,34 +885,46 @@ export function Timeline({
                     <div
                       key={h}
                       className="absolute inset-x-0 border-t border-line/60"
-                      style={{ top: h * HOUR_HEIGHT }}
+                      style={{ top: h * hourHeight }}
                     />
                   ))}
+                  {spacious && HOURS.map(h => (
+                    <div key={`half-${h}`} aria-hidden="true" className="pointer-events-none absolute inset-x-0 border-t border-dashed border-line/40"
+                      style={{ top: h * hourHeight + hourHeight / 2 }} />
+                  ))}
                   {date === todayDate && nowIndicator}
+                  {dates.length === 1 && trialPreview}
                   {[...joinedMinutes].map((minute) => (
                     <div
                       key={minute}
                       data-timeline-join-guide
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-1 z-50 -translate-y-1/2 border-t border-accent"
-                      style={{ top: minute * PX_PER_MINUTE }}
+                      style={{ top: minute * pixelsPerMinute }}
                     />
                   ))}
 
-                  {dayTop.length === 0 && (
+                  {dayTop.length === 0 && draftDate !== date && (
                     <div
                       data-timeline-empty-state
                       className="pointer-events-none absolute inset-x-0 top-24 flex flex-col items-center gap-1.5 text-center"
                     >
-                      <span className="text-sm text-ink-faint">{filterActive && blocks.some((block) => dateOfDateTime(block.startAt) === date) ? "没有符合筛选条件的安排" : "这一天还没有安排"}</span>
+                      <span className="text-sm text-ink-faint">{filterActive && blocks.some((block) => dayLayoutBlock(date, block)) ? "没有符合筛选条件的安排" : "这一天还没有安排"}</span>
                       <span className="text-xs text-ink-faint/70">
                         在空白处拖选一段时间，或从左侧收件箱把任务拖进来
                       </span>
+                      {dayToday && !occupied.length && onTrial && <div className="pointer-events-auto flex gap-2" onPointerDown={event => event.stopPropagation()}>
+                        <Button size="xs" variant="outline" onClick={onTrial}>挑一件试排</Button>
+                        <Button size="xs" variant="ghost" onClick={onQuiet}>留白</Button>
+                      </div>}
                     </div>
                   )}
 
                   <Presence>
-                    {dayTop.map((block) => {
+                    {dayTop.map((layoutBlock) => {
+                      // Only day-local geometry may use the midnight-clipped times.
+                      const block = sourceById.get(layoutBlock.id)!;
+                      const clipped = block !== layoutBlock;
                       const lane = lanes.get(block.id) ?? {
                         index: 0,
                         count: 1,
@@ -758,13 +934,13 @@ export function Timeline({
                       const dragged = drag?.blockId === block.id;
                       const previewTop =
                         dragged && drag
-                          ? drag.startMinutes * PX_PER_MINUTE
-                          : topForTime(block.startAt);
+                          ? drag.startMinutes * pixelsPerMinute
+                          : topForTime(layoutBlock.startAt, pixelsPerMinute);
                       const previewHeight =
                         dragged && drag
                           ? (drag.endMinutes - drag.startMinutes) *
-                            PX_PER_MINUTE
-                          : heightForBlock(block.startAt, block.endAt);
+                            pixelsPerMinute
+                          : heightForBlock(layoutBlock.startAt, layoutBlock.endAt, pixelsPerMinute);
                       const displayBlock =
                         dragged && drag
                           ? {
@@ -794,42 +970,37 @@ export function Timeline({
                           key={block.id}
                           data-block
                           data-motion-block
-                          className="absolute z-10"
+                          className={`absolute z-10 ${focusing && focusId !== block.id ? "brightness-95 saturate-0 [&:not(:hover):not(:focus-within)]:opacity-40!" : ""}`}
                           variants={overlayVariants}
                           layout={false}
                           initial={animateChanges ? "hidden" : false}
                           style={{
-                            top: dragged
-                              ? previewTop
-                              : topForTime(block.startAt),
+                            top: previewTop,
                             left,
                             width: w,
-                            height: dragged
-                              ? previewHeight
-                              : heightForBlock(block.startAt, block.endAt),
+                            height: previewHeight,
                           }}
                         >
                           <BlockCard
+                            spacious={spacious}
                             block={displayBlock}
+                            description={taskDetails.get(block.taskId)?.description}
+                            priority={taskDetails.get(block.taskId)?.priority}
                             top={0}
-                            height={
-                              dragged
-                                ? previewHeight
-                                : heightForBlock(block.startAt, block.endAt)
-                            }
+                            height={previewHeight}
                             width="100%"
-                            onCopy={() => {
+                            onCopy={clipped ? undefined : () => {
                               void copyBlockToTimeline(block);
                             }}
                             left={0}
                             selected={selectedBlockId === block.id}
                             dragging={dragged}
-                            onPointerDown={(e) =>
+                            onPointerDown={clipped ? undefined : (e) =>
                               isInsertModeTarget
                                 ? handleInsertSelectionStart(e, block)
                                 : handleMoveStart(e, block)
                             }
-                            onResizePointerDown={(e) =>
+                            onResizePointerDown={clipped ? undefined : (e) =>
                               handleResizeStart(e, block)
                             }
                             onPointerMove={(e) =>
@@ -849,6 +1020,7 @@ export function Timeline({
                             }}
                             onClick={(event) => {
                               if (suppressTaskOpenRef.current) return;
+                              if (event.type === "click" && tappedBlockRef.current === block.id) { tappedBlockRef.current = null; return; }
                               setQuickCreate(null);
                               onSelectTask(block.taskId, event.currentTarget, block.id);
                             }}
@@ -863,7 +1035,7 @@ export function Timeline({
                             onChangeKind={(kind) =>
                               updateBlockSafely(block.id, { kind })
                             }
-                            onInsert={() => beginInsertMode(block)}
+                            onInsert={clipped ? undefined : () => beginInsertMode(block)}
                             onMerge={
                               block.splitGroupId
                                 ? () => setMergeTarget(block)
@@ -874,37 +1046,13 @@ export function Timeline({
                             onMenuInteraction={suppressQuickCreate}
                             now={now}
                           />
-                          {isDragInsertTarget && (
-                            <div className="pointer-events-none absolute inset-1 rounded-lg border-2 border-dashed border-accent bg-accent/10">
-                              <span className="absolute left-2 top-2 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium text-white">
-                                松开后切分原安排
-                              </span>
-                            </div>
-                          )}
+                          {isDragInsertTarget && drag && <SplitPreview block={block} range={drag} pixelsPerMinute={pixelsPerMinute} />}
                           {isInsertModeTarget && (
                             <div className="pointer-events-none absolute inset-0 z-30 rounded-lg border-2 border-dashed border-accent/70 bg-accent/5">
                               <span className="absolute left-2 top-2 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium text-white">
                                 拖选要插入的时段
                               </span>
-                              {insertRange && (
-                                <div
-                                  className="absolute inset-x-1 rounded-md border border-accent bg-accent/20"
-                                  style={{
-                                    top:
-                                      (insertRange.startMinutes -
-                                        minutesOfDateTime(block.startAt)) *
-                                      PX_PER_MINUTE,
-                                    height:
-                                      (insertRange.endMinutes -
-                                        insertRange.startMinutes) *
-                                      PX_PER_MINUTE,
-                                  }}
-                                >
-                                  <span className="rounded bg-surface px-1 text-[10px] tabular-nums text-ink">
-                                    {timeOfMinutes(insertRange.startMinutes)}–{timeOfMinutes(insertRange.endMinutes)}
-                                  </span>
-                                </div>
-                              )}
+                              {insertRange && <SplitPreview block={block} range={insertRange} pixelsPerMinute={pixelsPerMinute} />}
                             </div>
                           )}
                         </MotionItem>
@@ -919,11 +1067,11 @@ export function Timeline({
                         data-empty-grid-selection
                         className="pointer-events-none absolute inset-x-1 z-20 rounded-lg border border-accent/50 bg-accent/15 shadow-[0_8px_20px_var(--shadow-drop-12)]"
                         style={{
-                          top: selectedRange.startMinutes * PX_PER_MINUTE,
+                          top: selectedRange.startMinutes * pixelsPerMinute,
                           height:
                             (selectedRange.endMinutes -
                               selectedRange.startMinutes) *
-                            PX_PER_MINUTE,
+                            pixelsPerMinute,
                         }}
                       >
                         <span className="absolute left-1.5 top-1 rounded bg-accent-solid px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white shadow-sm">
@@ -942,9 +1090,9 @@ export function Timeline({
                       data-pending-drop
                       className="pointer-events-none absolute inset-x-1 z-30 overflow-hidden rounded-lg border border-dashed border-accent bg-accent/10 p-1"
                       style={{
-                        top: pendingDrop.minutes * PX_PER_MINUTE,
+                        top: pendingDrop.minutes * pixelsPerMinute,
                         height:
-                          (pendingDrop.durationMinutes ?? 60) * PX_PER_MINUTE,
+                          (pendingDrop.durationMinutes ?? 60) * pixelsPerMinute,
                       }}
                     >
                       <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink">
@@ -952,356 +1100,241 @@ export function Timeline({
                       </span>
                     </div>
                   )}
-                  {quickCreate?.date === date && (
-                    <Popover
-                      open
-                      onOpenChange={(open) => {
-                        if (!open) {
-                          setQuickCreate(null);
-                          setQuickCreateError(null);
-                        }
-                      }}
-                    >
-                      <PopoverAnchor asChild>
-                        <div
-                          className="pointer-events-none absolute left-3 h-px w-px"
-                          style={{ top: quickCreate.minutes * PX_PER_MINUTE }}
-                        />
-                      </PopoverAnchor>
-                      <PopoverContent
-                        side="right"
-                        align="start"
-                        className="w-[440px] p-4"
-                        onFocusOutside={(event) => {
-                          if (document.querySelector("[data-repeat-dialog], [data-project-combobox]")) event.preventDefault();
-                        }}
-                        onEscapeKeyDown={(event) => {
-                          if (quickCreate.title.trim() || (quickCreateMarkdownReaderRef.current?.() ?? quickCreate.markdownContent).trim()) event.preventDefault();
-                        }}
-                        onPointerDownOutside={(event) => {
-                          const target = event.target as Element | null;
-                          if (!target) return;
-                          if (
-                            target.closest("[data-radix-select-content]") ||
-                            target.closest("[data-picker-panel]") ||
-                            target.closest("[data-project-combobox]")
-                          ) {
-                            event.preventDefault();
-                            return;
-                          }
-                          if (quickCreate.title.trim() || (quickCreateMarkdownReaderRef.current?.() ?? quickCreate.markdownContent).trim()) event.preventDefault();
-                        }}
-                      >
-                        <form
-                          onSubmit={submitQuickCreate}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="mb-3 flex items-start justify-between gap-4">
-                            <div>
-                              <div className="text-sm font-semibold text-ink">
-                                新建日程
-                              </div>
-                              <div className="mt-0.5 text-[11px] tabular-nums text-ink-faint">
-                                {formatDateHeading(quickCreate.date)}
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              onClick={() => setQuickCreate(null)}
-                            >
-                              取消
-                            </Button>
-                          </div>
-                          <Input
-                            autoFocus
-                            value={quickCreate.title}
-                            onChange={(e) =>
-                              setQuickCreate({
-                                ...quickCreate,
-                                title: e.target.value,
-                              })
-                            }
-                            placeholder="日程名称"
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
-                            }}
-                            aria-invalid={
-                              !!quickCreateError && !quickCreate.title.trim()
-                            }
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="mt-1 px-1.5 text-ink-faint"
-                            onClick={() =>
-                              setQuickCreate((current) => current && ({
-                                ...current,
-                                markdownContent: current.showDetails
-                                  ? quickCreateMarkdownReaderRef.current?.() ?? current.markdownContent
-                                  : current.markdownContent,
-                                showDetails: !current.showDetails,
-                              }))
-                            }
-                          >
-                            {quickCreate.showDetails ? (
-                              <ChevronUp className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            )}
-                            {quickCreate.showDetails
-                              ? "收起更多设置"
-                              : "更多设置"}
-                          </Button>
-                          <MotionCollapse present={quickCreate.showDetails}>
-                            <div className="mt-2">
-                              <Suspense
-                                fallback={
-                                  <div
-                                    className="min-h-[120px] rounded-xl bg-bg"
-                                    role="status"
-                                  >
-                                    加载编辑器…
-                                  </div>
-                                }
-                              >
-                                <MarkdownEditor
-                                  compact
-                                  resetKey={`quick-create-${quickCreateEditorKeyRef.current}`}
-                                  value={quickCreate.markdownContent}
-                                  onRegisterMarkdownReader={registerQuickCreateMarkdownReader}
-                                  onChange={(markdownContent) =>
-                                    setQuickCreate((current) => current && ({ ...current, markdownContent }))
-                                  }
-                                  placeholder="用 Markdown 记录目标、清单或上下文…"
-                                />
-                              </Suspense>
-                            </div>
-                          </MotionCollapse>
-                          <div className="mt-2 flex items-center gap-2 border-y border-line py-2">
-                            <DurationSelect
-                              compact
-                              ariaLabel="持续时间"
-                              className="shrink-0"
-                              value={quickCreate.duration}
-                              onChange={(duration) => {
-                                if (duration === null) return;
-                                if (duration > LAST_VALID_MINUTE) {
-                                  setQuickCreateError("持续时间需在当天时间范围内。");
-                                  return;
-                                }
-                                setQuickCreateError(null);
-                                setQuickCreate({
-                                  ...quickCreate,
-                                  duration,
-                                  minutes: Math.min(quickCreate.minutes, LAST_VALID_MINUTE - duration),
-                                });
-                              }}
-                            />
-                            <TimeInput aria-label="开始时间"
-                              className="shrink-0 [&_button[data-picker-trigger]]:h-8 [&_button[data-picker-trigger]]:w-auto [&_button[data-picker-trigger]]:justify-start [&_button[data-picker-trigger]]:border-transparent [&_button[data-picker-trigger]]:bg-transparent [&_button[data-picker-trigger]]:shadow-none [&_button[data-picker-trigger]]:hover:bg-surface-2"
-                              value={timeOfMinutes(quickCreate.minutes)}
-                              onValueChange={(value) => {
-                                const minutes = minutesFromClock(value);
-                                setQuickCreate({ ...quickCreate, minutes: Math.min(minutes, LAST_VALID_MINUTE - quickCreate.duration) });
-                              }} />
-                            <span className="shrink-0 text-ink-faint">–</span>
-                            <TimeInput aria-label="结束时间"
-                              className="shrink-0 [&_button[data-picker-trigger]]:h-8 [&_button[data-picker-trigger]]:w-auto [&_button[data-picker-trigger]]:justify-start [&_button[data-picker-trigger]]:border-transparent [&_button[data-picker-trigger]]:bg-transparent [&_button[data-picker-trigger]]:shadow-none [&_button[data-picker-trigger]]:hover:bg-surface-2"
-                              value={timeOfMinutes(quickCreate.minutes + quickCreate.duration)}
-                              onValueChange={(value) => {
-                                const duration = minutesFromClock(value) - quickCreate.minutes;
-                                if (duration < SNAP_MINUTES) {
-                                  setQuickCreateError("结束时间需晚于开始时间至少 5 分钟。"); return;
-                                }
-                                setQuickCreateError(null);
-                                setQuickCreate({ ...quickCreate, duration });
-                              }} />
-                          </div>
-                          {!quickCreate.showDetails && !quickCreate.insertIntoBlockId && (
-                            <div role="group" aria-label="常用时长" className="mt-2 flex flex-wrap gap-1.5">
-                              {[15, 30, 60, 90].map((duration) => (
-                                <Button
-                                  key={duration}
-                                  type="button"
-                                  size="xs"
-                                  variant={quickCreate.duration === duration ? "secondary" : "outline"}
-                                  aria-pressed={quickCreate.duration === duration}
-                                  onClick={() => {
-                                    setQuickCreateError(null);
-                                    setQuickCreate({
-                                      ...quickCreate,
-                                      duration,
-                                      minutes: Math.min(quickCreate.minutes, LAST_VALID_MINUTE - duration),
-                                    });
-                                  }}
-                                >
-                                  {duration} 分钟
-                                </Button>
-                              ))}
-                            </div>
-                          )}
-                          <div className="mt-2 flex min-h-8 items-center gap-3 border-b border-line pb-2 text-sm">
-                            <span className="shrink-0 text-xs text-ink-muted">项目</span>
-                            <ProjectCombobox
-                              compact
-                              value={quickCreate.projectId}
-                              pendingName={quickCreate.projectId ? undefined : quickCreate.projectName}
-                              projects={projectsQuery.data ?? []}
-                              ariaLabel="日程项目"
-                              onChange={(projectId, projectName) =>
-                                setQuickCreate({
-                                  ...quickCreate,
-                                  projectId,
-                                  projectName,
-                                })
-                              }
-                            />
-                          </div>
-                          {quickCreate.showDetails ? null : (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent-strong">
-                                {QUICK_CREATE_KIND_LABELS[quickCreate.kind]}
-                              </span>
-                              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-ink-muted">
-                                {quickCreate.repeatEnabled
-                                  ? QUICK_CREATE_REPEAT_LABELS[quickCreate.repeatMode]
-                                  : "不重复"}
-                              </span>
-                            </div>
-                          )}
-                          <MotionCollapse present={quickCreate.showDetails}>
-                          <div className="flex items-center gap-3 border-b border-line py-2">
-                            <Tags aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-faint" />
-                            <Input aria-label="日程标签" placeholder="添加标签，多个标签用逗号分隔" value={quickCreate.tags}
-                              className="h-8 border-transparent bg-transparent shadow-none"
-                              onChange={(event) => setQuickCreate({ ...quickCreate, tags: event.target.value })} />
-                          </div>
-                          <div className="mt-2 flex items-center gap-3 text-sm">
-                            <Flag aria-hidden="true" className="h-4 w-4 text-ink-faint" />
-                            <Select compact ariaLabel="日程优先级" value={String(quickCreate.priority)} className="w-28 border-transparent bg-transparent shadow-none"
-                              onValueChange={(value) => setQuickCreate({ ...quickCreate, priority: Number(value) })}
-                              options={[
-                                { value: "0", label: "无", tone: "neutral" },
-                                { value: "1", label: "低", tone: "success" },
-                                { value: "2", label: "中", tone: "warning" },
-                                { value: "3", label: "高", tone: "danger" },
-                              ]} />
-                          </div>
-                          <div className="mt-2 grid grid-cols-2 gap-2">
-                            <Select
-                              compact
-                              ariaLabel="日程类型"
-                              value={quickCreate.kind}
-                              onValueChange={(value) =>
-                                setQuickCreate({
-                                  ...quickCreate,
-                                  kind: value as TimeBlockKind,
-                                })
-                              }
-                              options={[
-                                {
-                                  value: "focus",
-                                  label: "专注",
-                                  tone: "accent",
-                                },
-                                {
-                                  value: "meeting",
-                                  label: "会议",
-                                  tone: "warning",
-                                },
-                                {
-                                  value: "interruption",
-                                  label: "中断",
-                                  tone: "danger",
-                                },
-                                {
-                                  value: "break",
-                                  label: "休息",
-                                  tone: "success",
-                                },
-                                {
-                                  value: "routine",
-                                  label: "日常",
-                                  tone: "neutral",
-                                },
-                              ]}
-                            />
-                          </div>
-                          </MotionCollapse>
-                          {quickCreate.insertIntoBlockId ? (
-                            <div className="mt-3 rounded-lg bg-accent/8 px-2.5 py-2 text-xs text-accent">
-                              将插入现有计划并自动切分原时段；插入日程暂不支持重复。
-                            </div>
-                          ) : (
-                            quickCreate.showDetails ? (
-                            <div className="mt-2 flex items-center gap-3 text-sm">
-                              <Repeat2 aria-hidden="true" className="h-4 w-4 text-ink-faint" />
-                              <RepeatSettings
-                                compact
-                                className="min-w-0 flex-1 border-transparent bg-transparent shadow-none"
-                                preset={quickCreate.repeatEnabled ? quickCreate.repeatMode : "none"}
-                                draft={{
-                                  cadence: quickCreate.repeatMode === "custom" ? quickCreate.repeatCadence ?? "weekly" : quickCreate.repeatMode === "workdays" ? "weekly" : quickCreate.repeatMode,
-                                  interval: quickCreate.repeatInterval,
-                                  weekdays: weekdaysFor(quickCreate.repeatMode, quickCreate.weekdays),
-                                  startDate: quickCreate.repeatStartDate ?? quickCreate.date,
-                                  endDate: quickCreate.repeatEndDate,
-                                  maxOccurrences: quickCreate.repeatMaxOccurrences,
-                                }}
-                                onPreset={(preset) => setQuickCreate((current) => current && ({
-                                  ...current,
-                                  repeatEnabled: preset !== "none",
-                                  repeatMode: preset === "none" ? current.repeatMode : preset,
-                                  weekdays: weekdayBit(current.date),
-                                  repeatInterval: "1",
-                                  repeatStartDate: undefined,
-                                  repeatEndDate: "",
-                                  repeatMaxOccurrences: "",
-                                }))}
-                                onConfirm={(draft) => setQuickCreate((current) => current && ({
-                                  ...current,
-                                  repeatEnabled: true,
-                                  repeatMode: "custom",
-                                  repeatCadence: draft.cadence,
-                                  repeatInterval: draft.interval,
-                                  weekdays: draft.cadence === "weekly" ? draft.weekdays : 0b111_1111,
-                                  repeatStartDate: draft.startDate,
-                                  repeatEndDate: draft.endDate,
-                                  repeatMaxOccurrences: draft.maxOccurrences,
-                                }))}
-                              />
-                            </div>
-                            ) : null
-                          )}
-                          <div className="mt-3 flex min-h-8 items-center justify-between gap-3 border-t border-line pt-3">
-                            <span className="mr-auto text-xs text-danger">
-                              {quickCreateError}
-                            </span>
-                            <Button
-                              type="submit"
-                              size="sm"
-                              disabled={createScheduledTask.isPending}
-                            >
-                              <Plus className="h-4 w-4" />
-                              {createScheduledTask.isPending
-                                ? "创建中…"
-                                : "创建日程"}
-                            </Button>
-                          </div>
-                        </form>
-                      </PopoverContent>
-                    </Popover>
-                  )}
+                  {quickCreate ? draftDate === date && (
+                    <DraftBlock start={quickCreate.minutes} scale={pixelsPerMinute} title={quickCreate.title}
+                      end={Math.min(LAST_VALID_MINUTE, quickCreate.minutes + quickCreate.duration)}
+                      late={draftLate} compact={dates.length === 1}/>
+                  ) : <EditorPreview date={date} scale={pixelsPerMinute}/>}
                 </div>
               );
             })}
           </div>
         </div>
       </div>
+
+      {quickCreate && dates.includes(quickCreate.date) && (
+        <Popover open onOpenChange={open => {
+          if (!open) { setQuickCreate(null); setQuickCreateError(null); }
+        }}>
+          <PopoverAnchor asChild>
+            <div className="pointer-events-none absolute top-4 h-px w-px" style={draftLeft ? {right: "6%"} : {left: "6%"}} />
+          </PopoverAnchor>
+          <PopoverContent side={draftLeft ? "left" : "right"} align="start" data-quick-editor
+            aria-label="新建日程" className="w-[min(404px,calc(100vw-32px))] p-0"
+            onFocusOutside={event => {
+              if (document.querySelector("[data-repeat-dialog], [data-project-combobox], [data-picker-panel]")) event.preventDefault();
+            }}
+            onEscapeKeyDown={event => {
+              if (event.isComposing || document.querySelector('[data-picker-panel][data-motion-state="present"]') ||
+                quickCreate.title.trim() || (quickCreateMarkdownReaderRef.current?.() ?? quickCreate.markdownContent).trim()) event.preventDefault();
+            }}
+            onPointerDownOutside={event => {
+              const target = event.target as Element | null;
+              if (target?.closest("[data-radix-select-content], [data-picker-panel], [data-project-combobox]") ||
+                quickCreate.title.trim() || (quickCreateMarkdownReaderRef.current?.() ?? quickCreate.markdownContent).trim()) event.preventDefault();
+            }}
+          >
+            <form className="flex max-h-[calc(100dvh-40px)] flex-col" onSubmit={submitQuickCreate}
+              onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+              <div className="min-h-0 overflow-y-auto px-5 pb-2 pt-4">
+                <div className="mb-2 text-sm font-semibold">新建日程</div>
+                <Input
+                  autoFocus className="border-transparent bg-transparent px-1 text-xl font-semibold shadow-none"
+                  value={quickCreate.title}
+                  onChange={(e) =>
+                    setQuickCreate({
+                      ...quickCreate,
+                      title: e.target.value,
+                    })
+                  }
+                  placeholder="日程名称"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+                  }}
+                  aria-invalid={
+                    !!quickCreateError && !quickCreate.title.trim()
+                  }
+                />
+                <ScheduleRange date={draftDate} start={quickCreate.minutes} duration={quickCreate.duration}
+                  blocks={allBlocksQuery.data ?? blocks} insert={!!quickCreate.insertIntoBlockId}
+                  onChange={(minutes,duration) => {
+                    setQuickCreateError(null);
+                    setQuickCreate({...quickCreate, minutes, duration});
+                  }} />
+                <div className="mt-3 flex min-w-0 items-center gap-1">
+                  <ProjectCombobox
+                    compact className="min-w-0 flex-1"
+                    value={quickCreate.projectId}
+                    pendingName={quickCreate.projectId ? undefined : quickCreate.projectName}
+                    projects={projectsQuery.data ?? []}
+                    ariaLabel="日程项目"
+                    onChange={(projectId, projectName) =>
+                      setQuickCreate({
+                        ...quickCreate,
+                        projectId,
+                        projectName,
+                      })
+                    }
+                  />
+                  <Select
+                    compact className="w-[86px] border-transparent bg-transparent shadow-none"
+                    ariaLabel="日程类型"
+                    value={quickCreate.kind}
+                    onValueChange={(value) =>
+                      setQuickCreate({
+                        ...quickCreate,
+                        kind: value as TimeBlockKind,
+                      })
+                    }
+                    options={[
+                      {
+                        value: "focus",
+                        label: "专注",
+                        tone: "accent",
+                      },
+                      {
+                        value: "meeting",
+                        label: "会议",
+                        tone: "warning",
+                      },
+                      {
+                        value: "interruption",
+                        label: "中断",
+                        tone: "danger",
+                      },
+                      {
+                        value: "break",
+                        label: "休息",
+                        tone: "success",
+                      },
+                      {
+                        value: "routine",
+                        label: "日常",
+                        tone: "neutral",
+                      },
+                    ]}
+                  />
+                  {!quickCreate.insertIntoBlockId && <div className="flex w-[108px] min-w-0 items-center">
+                    <RepeatSettings
+                      compact
+                      className="min-w-0 flex-1 border-transparent bg-transparent shadow-none"
+                      preset={quickCreate.repeatEnabled ? quickCreate.repeatMode : "none"}
+                      draft={{
+                        cadence: quickCreate.repeatMode === "custom" ? quickCreate.repeatCadence ?? "weekly" : quickCreate.repeatMode === "workdays" ? "weekly" : quickCreate.repeatMode,
+                        interval: quickCreate.repeatInterval,
+                        weekdays: weekdaysFor(quickCreate.repeatMode, quickCreate.weekdays),
+                        startDate: quickCreate.repeatStartDate ?? quickCreate.date,
+                        endDate: quickCreate.repeatEndDate,
+                        maxOccurrences: quickCreate.repeatMaxOccurrences,
+                      }}
+                      onPreset={(preset) => setQuickCreate((current) => current && ({
+                        ...current,
+                        repeatEnabled: preset !== "none",
+                        repeatMode: preset === "none" ? current.repeatMode : preset,
+                        weekdays: weekdayBit(current.date),
+                        repeatInterval: "1",
+                        repeatStartDate: undefined,
+                        repeatEndDate: "",
+                        repeatMaxOccurrences: "",
+                      }))}
+                      onConfirm={(draft) => setQuickCreate((current) => current && ({
+                        ...current,
+                        repeatEnabled: true,
+                        repeatMode: "custom",
+                        repeatCadence: draft.cadence,
+                        repeatInterval: draft.interval,
+                        weekdays: draft.cadence === "weekly" ? draft.weekdays : 0b111_1111,
+                        repeatStartDate: draft.startDate,
+                        repeatEndDate: draft.endDate,
+                        repeatMaxOccurrences: draft.maxOccurrences,
+                      }))}
+                    />
+                  </div>}
+                </div>
+                {quickCreate.insertIntoBlockId && <p className="my-2 text-xs text-ink-muted">
+                  将插入现有计划并自动切分原时段；插入日程暂不支持重复。
+                </p>}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  aria-expanded={quickCreate.showDetails} className="mt-1 px-1.5 text-ink-muted"
+                  onClick={() =>
+                    setQuickCreate((current) => current && ({
+                      ...current,
+                      markdownContent: current.showDetails
+                        ? quickCreateMarkdownReaderRef.current?.() ?? current.markdownContent
+                        : current.markdownContent,
+                      showDetails: !current.showDetails,
+                    }))
+                  }
+                >
+                  {quickCreate.showDetails ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                  {quickCreate.showDetails
+                    ? "收起更多设置"
+                    : "更多设置"}
+                </Button>
+                <MotionCollapse present={quickCreate.showDetails}>
+                  <div className="mt-2">
+                    <Suspense
+                      fallback={
+                        <div
+                          className="min-h-[120px] rounded-xl bg-bg"
+                          role="status"
+                        >
+                          加载编辑器…
+                        </div>
+                      }
+                    >
+                      <MarkdownEditor
+                        compact
+                        resetKey={`quick-create-${quickCreateEditorKeyRef.current}`}
+                        value={quickCreate.markdownContent}
+                        onRegisterMarkdownReader={registerQuickCreateMarkdownReader}
+                        onChange={(markdownContent) =>
+                          setQuickCreate((current) => current && ({ ...current, markdownContent }))
+                        }
+                        placeholder="用 Markdown 记录目标、清单或上下文…"
+                      />
+                    </Suspense>
+                  </div>
+                </MotionCollapse>
+                <MotionCollapse present={quickCreate.showDetails}>
+                  <div className="flex items-center gap-3 border-b border-line py-2">
+                    <Tags aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-faint" />
+                    <Input aria-label="日程标签" placeholder="添加标签，多个标签用逗号分隔" value={quickCreate.tags}
+                      className="h-8 border-transparent bg-transparent shadow-none"
+                      onChange={(event) => setQuickCreate({ ...quickCreate, tags: event.target.value })} />
+                  </div>
+                  <div className="mt-2 flex items-center gap-3 text-sm">
+                    <Flag aria-hidden="true" className="h-4 w-4 text-ink-faint" />
+                    <Select compact ariaLabel="日程优先级" value={String(quickCreate.priority)} className="w-28 border-transparent bg-transparent shadow-none"
+                      onValueChange={(value) => setQuickCreate({ ...quickCreate, priority: Number(value) })}
+                      options={[
+                        { value: "0", label: "无", tone: "neutral" },
+                        { value: "1", label: "低", tone: "success" },
+                        { value: "2", label: "中", tone: "warning" },
+                        { value: "3", label: "高", tone: "danger" },
+                      ]} />
+                  </div>
+                </MotionCollapse>
+              </div>
+              <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-5 py-3">
+                {quickCreateError && <span role="alert" className="mr-auto max-h-16 overflow-y-auto text-xs text-danger">{quickCreateError}</span>}
+                <Button type="button" variant="ghost" size="sm" disabled={createScheduledTask.isPending}
+                  onClick={() => setQuickCreate(null)}>取消</Button>
+                <Button type="submit" size="sm" className="tw-commit" disabled={createScheduledTask.isPending || draftLate}>
+                  {createScheduledTask.isPending ? "创建中…" : "创建日程"}
+                </Button>
+              </div>
+            </form>
+          </PopoverContent>
+        </Popover>
+      )}
 
       <ConfirmDialog
         open={!!mergeTarget}
@@ -1347,7 +1380,7 @@ function CarryoverItem({
 }: {
   item: TimeBlock;
   today: string;
-  onSelect: () => void;
+  onSelect: (trigger?: HTMLElement) => void;
   onComplete: () => void;
 }) {
   const { listeners, setNodeRef, isDragging } = useDraggable({
@@ -1379,14 +1412,14 @@ function CarryoverItem({
       onKeyDown={(event) => {
         if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
-          onSelect();
+          onSelect(event.currentTarget);
         }
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary || (event.target as HTMLElement).closest("button")) return;
         listeners?.onPointerDown?.(event);
       }}
-      onClick={onSelect}
+      onClick={(event) => onSelect(event.currentTarget)}
       className={`group flex cursor-grab items-center gap-2 rounded-lg border border-line/70 bg-surface px-2 py-1.5 text-xs text-ink shadow-[0_1px_2px_var(--shadow-drop-04)] transition-[border-color,background-color,box-shadow,opacity] hover:border-line-strong hover:bg-surface-2 active:cursor-grabbing ${
         isDragging ? "opacity-50" : ""
       }`}

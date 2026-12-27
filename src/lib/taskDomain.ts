@@ -425,9 +425,11 @@ export class TaskDomain {
                 if (!Array.isArray(changes) || !changes.length || changes.length > 40)
                     fail("方案需包含 1 到 40 项变更。");
                 const before = clone(this.data);
-                for (const c of changes)
-                    this.change(c);
-                this.data = before;
+                try {
+                    for (const c of changes) this.change(c);
+                } finally {
+                    this.data = before;
+                }
                 const p = { id: this.id(), changes: clone(changes), before: clone(before), at: this.now(), status: "pending" };
                 this.proposals.push(p);
                 return { id: p.id, changes: p.changes, createdAt: p.at };

@@ -34,21 +34,23 @@ type QuickCreateRequest = {
   insertIntoBlockId: string | null;
 };
 
-function blockMinutesAtPointer(e: React.PointerEvent, block: TimeBlock): number {
+function blockMinutesAtPointer(e: React.PointerEvent, block: TimeBlock, pixelsPerMinute: number): number {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const start = minutesOfDateTime(block.startAt);
   const end = minutesOfDateTime(block.endAt);
-  const minutes = start + Math.round((e.clientY - rect.top) / PX_PER_MINUTE / DRAG_SNAP_MINUTES) * DRAG_SNAP_MINUTES;
+  const minutes = start + Math.round((e.clientY - rect.top) / pixelsPerMinute / DRAG_SNAP_MINUTES) * DRAG_SNAP_MINUTES;
   return Math.max(start, Math.min(end, minutes));
 }
 
 export function useTimelineGridSelection({
+  pixelsPerMinute = PX_PER_MINUTE,
   isBlockDragActive,
   isQuickCreateSuppressed,
   onOpenQuickCreate,
   onInteractionError,
   onCommitStart,
 }: {
+  pixelsPerMinute?: number;
   isBlockDragActive: boolean;
   isQuickCreateSuppressed: () => boolean;
   onOpenQuickCreate: (request: QuickCreateRequest) => void;
@@ -78,7 +80,7 @@ export function useTimelineGridSelection({
     const column = e.currentTarget;
     const rect = column.getBoundingClientRect();
     column.setPointerCapture?.(e.pointerId);
-    const anchorMinutes = minutesFromY(e.clientY, rect.top);
+    const anchorMinutes = minutesFromY(e.clientY, rect.top, pixelsPerMinute);
     updateEmptyGridSelection({ date, pointerStartY: e.clientY, anchorMinutes, currentMinutes: anchorMinutes, hasMoved: false });
   }
 
@@ -87,7 +89,7 @@ export function useTimelineGridSelection({
     if (!selection) return;
     if (hasExceededEmptyGridDragThreshold(selection.pointerStartY, e.clientY)) e.preventDefault();
     // The day column holds pointer capture, so a selection cannot cross into another date.
-    const currentMinutes = minutesFromY(e.clientY, e.currentTarget.getBoundingClientRect().top);
+    const currentMinutes = minutesFromY(e.clientY, e.currentTarget.getBoundingClientRect().top, pixelsPerMinute);
     const hasMoved = selection.hasMoved || hasExceededEmptyGridDragThreshold(selection.pointerStartY, e.clientY);
     if (currentMinutes === selection.currentMinutes && hasMoved === selection.hasMoved) return;
     updateEmptyGridSelection({ ...selection, currentMinutes, hasMoved });
@@ -96,7 +98,7 @@ export function useTimelineGridSelection({
   function handleEmptyGridPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     const selection = emptyGridSelectionRef.current;
     if (!selection) return;
-    const currentMinutes = minutesFromY(e.clientY, e.currentTarget.getBoundingClientRect().top);
+    const currentMinutes = minutesFromY(e.clientY, e.currentTarget.getBoundingClientRect().top, pixelsPerMinute);
     const moved = hasExceededEmptyGridDragThreshold(selection.pointerStartY, e.clientY);
     const range = moved ? selectionRangeFromMinutes(selection.anchorMinutes, currentMinutes) : null;
     updateEmptyGridSelection(null);
@@ -121,14 +123,14 @@ export function useTimelineGridSelection({
     if (!canStartPointerDrag(e.button, e.isPrimary) || insertModeTarget !== block.id) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    const anchorMinutes = blockMinutesAtPointer(e, block);
+    const anchorMinutes = blockMinutesAtPointer(e, block, pixelsPerMinute);
     updateInsertSelection({ targetBlockId: block.id, pointerStartY: e.clientY, anchorMinutes, currentMinutes: anchorMinutes, hasMoved: false });
   }
 
   function handleInsertSelectionMove(e: React.PointerEvent, block: TimeBlock) {
     const selection = insertSelectionRef.current;
     if (!selection || selection.targetBlockId !== block.id) return;
-    const currentMinutes = blockMinutesAtPointer(e, block);
+    const currentMinutes = blockMinutesAtPointer(e, block, pixelsPerMinute);
     const hasMoved = selection.hasMoved || hasExceededEmptyGridDragThreshold(selection.pointerStartY, e.clientY);
     updateInsertSelection({ ...selection, currentMinutes, hasMoved });
   }
@@ -138,7 +140,7 @@ export function useTimelineGridSelection({
     if (!selection || selection.targetBlockId !== block.id) return;
     const start = minutesOfDateTime(block.startAt);
     const end = minutesOfDateTime(block.endAt);
-    const currentMinutes = blockMinutesAtPointer(e, block);
+    const currentMinutes = blockMinutesAtPointer(e, block, pixelsPerMinute);
     const range = hasExceededEmptyGridDragThreshold(selection.pointerStartY, e.clientY)
       ? selectionRangeFromMinutes(selection.anchorMinutes, currentMinutes)
       : null;

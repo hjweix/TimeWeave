@@ -17,6 +17,7 @@ import {
 } from "./ui/ContextMenu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/Tooltip";
 import { MotionIconSwap, MotionItem, Presence } from "./ui/MotionPresence";
+import { ProjectDot } from "./ui/ProjectDot";
 
 const KIND_STYLES: Record<TimeBlockKind, string> = {
   focus: "border-accent/25 bg-focus-block text-focus-block-ink",
@@ -27,7 +28,10 @@ const KIND_STYLES: Record<TimeBlockKind, string> = {
 };
 
 export function BlockCard({
+  spacious = false,
   block,
+  description,
+  priority,
   top,
   height,
   width,
@@ -50,7 +54,10 @@ export function BlockCard({
   onMenuInteraction,
   now,
 }: {
+  spacious?: boolean;
   block: TimeBlock;
+  description?: string;
+  priority?: number;
   top: number;
   height: number;
   width: string | number;
@@ -78,8 +85,13 @@ export function BlockCard({
   const executed = block.status === "completed";
   const taskCompleted = block.taskStatus === "completed";
   const projectName = block.project?.name;
+  const priorityLabel = priority === 3 ? "高" : priority === 2 ? "中" : priority === 1 ? "低" : "";
   const showTime = height >= 40;
   const compact = height < 56;
+  const roomy = spacious && !compact;
+  // Centered notes need clearance on both sides for the 12px resize grip.
+  const noteLines = roomy ? Math.floor((height - 76) / 17) : 2 + Math.floor((height - 100) / 17);
+  const short = height < 24;
   const start = new Date(block.startAt).getTime();
   const end = new Date(block.endAt).getTime();
   const duration = Math.round((end - start) / 60_000);
@@ -99,10 +111,13 @@ export function BlockCard({
           <ContextMenuTrigger asChild>
             <div
               data-block-card={block.id}
+              data-short={short || undefined}
+              data-roomy={roomy || undefined}
+              data-executed={executed || undefined}
               data-block-current={inProgress || undefined}
               tabIndex={0}
               role="group"
-              aria-label={`安排：${block.taskTitle}，${projectName ? `项目 ${projectName}，` : ""}${formatClock(block.startAt)} 到 ${formatClock(block.endAt)}。${kindLabel(block.kind)}。按 Enter 或空格打开详情。`}
+              aria-label={`安排：${block.taskTitle}，${projectName ? `项目 ${projectName}，` : ""}${formatClock(block.startAt)} 到 ${formatClock(block.endAt)}。${kindLabel(block.kind)}。${priorityLabel ? `优先级${priorityLabel}。` : ""}按 Enter 或空格打开详情。`}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -121,12 +136,12 @@ export function BlockCard({
                 onSelect?.();
                 onClick?.(e as unknown as React.MouseEvent<HTMLDivElement>);
               }}
-              className={`@container absolute select-none rounded-lg border border-l-4 ${style} ${dragging ? "z-40 opacity-80 ring-1 ring-accent" : "z-20"} ${
+              className={`@container absolute select-none border border-l-4 ${spacious ? "rounded-xl" : "rounded-lg"} ${style} ${dragging ? "z-40 opacity-80 ring-1 ring-accent" : "z-20"} ${
                 selected ? "ring-1 ring-accent/70" : ""
-              } ${inProgress ? "border-l-accent" : ""} ${executed ? "opacity-55" : ""} ${taskCompleted ? "ring-1 ring-success/45" : ""} group cursor-grab overflow-hidden outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing`}
+              } ${inProgress ? "border-l-accent" : ""} ${executed && !roomy ? "opacity-65" : ""} ${taskCompleted && !(executed && roomy) ? "ring-1 ring-success/45" : ""} group ${onPointerDown ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} overflow-hidden outline-none transition-[box-shadow,opacity] focus-visible:ring-2 focus-visible:ring-accent`}
               style={{ top, height, width, left }}
             >
-              <div className={`flex h-full flex-col px-1 @[100px]:px-2 ${compact ? "justify-center py-0" : "py-1.5"}`}>
+              <div className={`flex h-full flex-col px-1 @[100px]:px-2 ${compact ? "justify-center py-0" : roomy ? "justify-center pl-3 @[100px]:pl-4 @[260px]:px-5 py-1.5" : "py-1.5"}`}>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -149,48 +164,51 @@ export function BlockCard({
                       {executed ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} /> : <Circle className="h-3.5 w-3.5" strokeWidth={1.8} />}
                     </MotionIconSwap>
                   </button>
-                  {projectName && !compact && (
-                    <span data-block-project={block.id} title={projectName} className="max-w-[42%] shrink-0 truncate rounded bg-surface/60 px-1 py-0.5 text-[10px] font-medium text-ink-muted">
-                      {projectName}
+                  {projectName && block.project && !compact && (
+                    <span data-block-project={block.id} title={projectName} className={`hidden max-w-[30%] shrink-0 items-center gap-1.5 text-ink-muted ${roomy ? "order-last text-xs @[180px]:inline-flex" : "rounded bg-surface/60 px-1 py-0.5 text-[10px] font-medium @[180px]:inline-flex"}`}>
+                      {roomy && <ProjectDot id={block.project.id} />}
+                      <span className="truncate">{projectName}</span>
                     </span>
                   )}
-                  <div data-block-title className={`min-w-0 flex-1 truncate text-[13px] font-semibold leading-tight ${executed || taskCompleted ? "line-through" : ""}`}>
+                  <div data-block-title className={`min-w-0 flex-1 truncate font-semibold leading-tight ${spacious && !compact ? "text-sm" : "text-[13px]"} ${executed || taskCompleted ? "line-through" : ""}`}>
                     {block.taskTitle}
                   </div>
                   {inProgress && !compact && <span className="hidden shrink-0 text-[10px] font-medium @[200px]:inline">进行中</span>}
-                  {compact && showTime && <span data-block-time className="hidden shrink-0 whitespace-nowrap text-[10px] tabular-nums text-ink-muted @[150px]:inline">{formatClock(block.startAt)} – {formatClock(block.endAt)}</span>}
+                  {!compact && priorityLabel && (
+                    <span className="hidden shrink-0 items-center gap-1 text-[10px] text-ink-muted @[240px]:inline-flex">
+                      <span aria-hidden="true" className={`size-1.5 rounded-full ${priority === 3 ? "bg-danger" : priority === 2 ? "bg-warning" : "bg-success"}`} />
+                      {priorityLabel}优先级
+                    </span>
+                  )}
                   {!showTime && <span aria-hidden="true" className="hidden shrink-0 whitespace-nowrap text-[10px] tabular-nums text-ink-muted @[240px]:inline">{formatClock(block.startAt)}</span>}
-                  {compact && overdue > 0 && (
+                  {!showTime && overdue > 0 && (
                     <MotionItem
                       key="compact-block-overdue"
                       data-block-overdue={block.id}
-                      className="shrink-0 rounded bg-danger/12 px-1 py-0.5 text-[9px] font-medium text-danger"
+                      className="hidden max-w-[40%] shrink-0 truncate rounded bg-danger/12 px-1 py-0.5 text-[9px] font-medium text-danger @[150px]:inline"
                     >
                       延期 {formatOverdueDuration(overdue)}
                     </MotionItem>
                   )}
                 </div>
                 <Presence>
-                {!compact && (showTime || overdue > 0) && (
+                {showTime && (
                   <MotionItem
                     key="block-footer"
                     {...(dragging ? { layout: false } : {})}
-                    className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] tabular-nums text-ink-muted @[135px]:pl-[22px]"
+                    className={`flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap tabular-nums text-ink-muted ${compact ? "text-[10px] leading-3" : "mt-1 text-[11px] @[190px]:pl-[22px]"} ${roomy ? "@[260px]:text-xs" : ""}`}
                   >
-                    {showTime && (
-                      <>
-                        <span className="font-mono">{formatClock(block.startAt)}</span>
-                        <span className="text-ink-faint">–</span>
-                        <span className="font-mono">{formatClock(block.endAt)}</span>
-                        {height >= 90 && duration > 0 && (
-                          <span className="ml-1 hidden @[200px]:inline">· {formatOverdueDuration(duration)}</span>
-                        )}
-                      </>
+                    <span data-block-time className="shrink-0">
+                      {formatClock(block.startAt)}
+                      <span className={overdue > 0 ? "hidden @[188px]:inline" : "hidden @[96px]:inline"}> – {formatClock(block.endAt)}</span>
+                    </span>
+                    {height >= 90 && duration > 0 && (
+                      <span className="ml-1 hidden @[240px]:inline">· {formatOverdueDuration(duration)}</span>
                     )}
                     {overdue > 0 && (
                       <span
                         data-block-overdue={block.id}
-                        className="ml-auto shrink-0 rounded bg-danger/12 px-1 py-0.5 text-[10px] font-medium text-danger"
+                        className="ml-auto min-w-0 truncate rounded bg-danger/12 px-1 py-0.5 text-[10px] font-medium text-danger"
                       >
                         延期 {formatOverdueDuration(overdue)}
                       </span>
@@ -198,23 +216,29 @@ export function BlockCard({
                   </MotionItem>
                 )}
                 </Presence>
+                {height >= 100 && description && !dragging && (
+                  <p data-block-description className="mt-2 hidden max-w-xl whitespace-pre-line break-words pl-[22px] text-xs leading-[17px] text-ink-muted @[240px]:line-clamp-2"
+                    style={{ WebkitLineClamp: Math.min(5, noteLines) }}>
+                    {description}
+                  </p>
+                )}
               </div>
               <Presence>
               {showTime && !compact && taskCompleted && !executed && (
                 <MotionItem key="task-completed" data-block-task-completed={block.id} className="absolute right-1.5 top-1.5 rounded bg-success/15 px-1 py-0.5 text-[9px] font-medium text-success">任务已完成</MotionItem>
               )}
               </Presence>
-              <div
+              {onResizePointerDown && <div
                 data-block-resize-handle={block.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onResizePointerDown?.(e);
                 }}
                 title="拖动调整时长"
-                className={`absolute bottom-0 left-1/2 flex w-14 max-w-full -translate-x-1/2 ${compact ? "h-2" : "h-3"} cursor-ns-resize items-end justify-center opacity-0 transition-opacity hover:opacity-100 group-hover:opacity-100`}
+                className={`absolute bottom-0 flex ${short ? "right-0 h-1.5 w-6 max-w-[35%]" : `left-1/2 w-14 max-w-full -translate-x-1/2 ${compact ? "h-2" : "h-3"}`} cursor-ns-resize items-end justify-center opacity-0 transition-opacity hover:opacity-100 group-hover:opacity-100`}
               >
                 <div className="mb-0.5 h-1 w-8 rounded-full bg-ink/40" />
-              </div>
+              </div>}
             </div>
           </ContextMenuTrigger>
         </TooltipTrigger>
@@ -261,10 +285,10 @@ export function BlockCard({
             ))}
           </ContextMenuSubContent>
         </ContextMenuSub>
-        <ContextMenuItem onSelect={() => { onMenuInteraction?.(); onInsert?.(); }}>
+        {onInsert && <ContextMenuItem onSelect={() => { onMenuInteraction?.(); onInsert(); }}>
           <Plus className="h-4 w-4 text-accent" />
           插入日程
-        </ContextMenuItem>
+        </ContextMenuItem>}
         {block.splitGroupId && (
           <ContextMenuItem disabled={!block.splitMergeAvailable} title={block.splitMergeReason ?? undefined} onSelect={() => { onMenuInteraction?.(); onMerge?.(); }}>
             <GitMerge className="h-4 w-4 text-ink-faint" />
