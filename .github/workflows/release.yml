@@ -99,8 +99,6 @@ jobs:
             ```
           releaseDraft: false
           prerelease: false
-          includeDrafts: false
-          includePrerelease: false
           tauriScript: pnpm tauri
           includeUpdaterJson: true
           args: --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
