@@ -48,3 +48,6 @@ tsconfig.node.tsbuildinfo
 
 # Local design-tool cache
 /.impeccable/
+
+# pnpm content-addressable store
+.pnpm-store/
