@@ -168,6 +168,59 @@
   [data-workspace-heading]:has(.time-landscape) { padding: 6px 14px; gap: 2px 8px; }
   .time-landscape { order: 3; flex-basis: 100%; }
 }
+/* The dawn preview for tomorrow. It sits inside the planner dialog, so it
+   reads as a small panel rather than a second workspace surface. */
+.tomorrow-landscape {
+  position: relative;
+  padding: 8px 12px 20px;
+  border-radius: 13px;
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--color-dawn-sky) 26%, var(--color-surface)) 0%,
+      color-mix(in srgb, var(--color-dawn-sky) 10%, var(--color-surface)) 58%,
+      var(--color-surface) 100%);
+  border: 1px solid var(--color-line);
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.tomorrow-landscape svg {
+  display: block;
+  width: 100%;
+  height: 52px;
+  pointer-events: none;
+}
+.tomorrow-landscape [data-dawn="existing"] { color: var(--color-dawn-existing); }
+.tomorrow-landscape [data-dawn="draft"] { color: var(--color-dawn-draft); }
+.tomorrow-landscape [data-dawn="conflict"] { color: var(--color-dawn-conflict); }
+.tomorrow-landscape-hours {
+  position: relative;
+  height: 14px;
+  margin-top: 2px;
+}
+.tomorrow-landscape-hours span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.tomorrow-landscape-hours span:first-child { transform: translateX(0); }
+.tomorrow-landscape-hours span:last-child { transform: translateX(-100%); }
+.tw-dawn-key {
+  display: inline-block;
+  width: 16px;
+  border-top-width: 2px;
+  border-top-style: solid;
+}
+.tw-dawn-key[data-dawn="existing"] { border-top-color: var(--color-dawn-existing); }
+.tw-dawn-key[data-dawn="draft"] {
+  border-top-color: var(--color-dawn-draft);
+  border-top-style: dashed;
+}
+.tw-dawn-key[data-dawn="conflict"] {
+  border-top-color: var(--color-dawn-conflict);
+  border-top-style: dashed;
+}
 [data-sidebar-entry][aria-pressed="true"], [aria-label="项目导航"] [aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-break) 16%, var(--color-inbox-surface));
   color: var(--color-break-block-ink);
@@ -291,6 +344,13 @@
   --color-interruption-block-ink: #8a5e31;
   --color-break-block: #e7f1eb;
   --color-break-block-ink: #46705d;
+  /* Tomorrow preview. The dawn panel reuses the contour language of the day
+     overview, but with a lighter sky: blue-gray for what is already booked,
+     pine for a planned move and amber for a collision. */
+  --color-dawn-existing: #5a6f7c;
+  --color-dawn-draft: #2f7a5c;
+  --color-dawn-conflict: #b4661f;
+  --color-dawn-sky: #9dc0ae;
   /* Carry-over blocks sit slightly warmer than the canvas so they read as
      "left over from yesterday". */
   --color-carryover: #fdf7f2;
@@ -383,6 +443,10 @@ html[data-theme="dark"] {
   --color-interruption-block-ink: #ecc9a1;
   --color-break-block: #1e3028;
   --color-break-block-ink: #a8d2bd;
+  --color-dawn-existing: #8ea5b3;
+  --color-dawn-draft: #6fbb93;
+  --color-dawn-conflict: #d99551;
+  --color-dawn-sky: #34544a;
   --color-carryover: #2a2420;
 
   --hairline-08: rgba(255, 255, 255, 0.1);

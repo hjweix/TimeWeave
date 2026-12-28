@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { useApplyAgentSchedule, useDailySummary, usePrepareAgentSchedule, useUndoAgentSchedule } from "../hooks/useData";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useApplyAgentSchedule, useDailySummary, usePrepareAgentSchedule, useTimeBlocks, useUndoAgentSchedule } from "../hooks/useData";
 import { formatMinutes } from "../lib/time";
-import { addDays, formatDateHeading } from "../lib/time";
+import { addDays, formatDateHeading, todayStr } from "../lib/time";
 import { Button } from "./ui/Button";
 import { MotionItem, Presence } from "./ui/MotionPresence";
 import { kindLabel } from "../lib/share";
@@ -18,6 +18,14 @@ import type { AgentScheduleChange, TimelineItem } from "../types";
 import { api } from "../api";
 import { Dialog, DialogDescription, DialogTitle } from "./ui/Dialog";
 import { WeeklyReview } from "./WeeklyReview";
+import { TomorrowPlanner, toTomorrowChanges } from "./TomorrowPlanner";
+import {
+  collectTomorrowSources,
+  planTomorrow,
+  sameMoves,
+  type TomorrowMode,
+  type TomorrowRange,
+} from "../lib/tomorrowSlots";
 
 function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; date: string }) {
   const [selected, setSelected] = useState<string[]>([]);
@@ -29,6 +37,9 @@ function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; 
   const apply = useApplyAgentSchedule();
   const undo = useUndoAgentSchedule();
   const busy = prepare.isPending || apply.isPending || undo.isPending;
+  const targetDate = addDays(date, 1);
+  const todayBlocks = useTimeBlocks(date);
+  const targetBlocks = useTimeBlocks(targetDate);
   const byInstance = new Map<string, TimelineItem[]>();
   for (const item of timeline) {
     if (item.status !== "planned" || (item.instanceStatus && item.instanceStatus !== "pending")) continue;
@@ -37,11 +48,54 @@ function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; 
     if (items) items.push(item);
     else byInstance.set(id, [item]);
   }
+  // The planner needs the full fragments to tell plain work from repeated or
+  // split work, which the review summary does not carry.
+  const sources = useMemo(
+    () => collectTomorrowSources(todayBlocks.data ?? [], date),
+    [todayBlocks.data, date],
+  );
 
   const days = Number(offset);
   const shift = (stamp: string) => addDays(stamp.slice(0, 10), days) + stamp.slice(10);
   const itemsToMove = selected.flatMap((id) => byInstance.get(id) ?? []);
   const valid = Number.isInteger(days) && days >= 1 && days <= 365 && itemsToMove.length > 0 && itemsToMove.length <= 40;
+  // Today's review can look at tomorrow's free time. Other days keep the
+  // plain shift that ships with the review.
+  const plannerReady = date === todayStr() && days === 1;
+
+  async function confirmTomorrow(changes: AgentScheduleChange[], context: { mode: TomorrowMode; range: TomorrowRange }) {
+    if (busy || !changes.length) return;
+    setError("");
+    let proposalId: string | undefined;
+    try {
+      proposalId = (await prepare.mutateAsync(changes)).id;
+      // Re-read both days after the proposal so a new meeting or a finished
+      // task cannot slip into the batch unnoticed.
+      const [freshToday, freshTarget] = await Promise.all([
+        api.getTimeBlocksForDay(date),
+        api.getTimeBlocksForDay(targetDate),
+      ]);
+      const freshPlans = planTomorrow({
+        sources: collectTomorrowSources(freshToday, date),
+        targetDate,
+        targetBlocks: freshTarget,
+        selected: new Set(selected),
+        range: context.range,
+        mode: context.mode,
+      });
+      const freshChanges = toTomorrowChanges(freshPlans, targetDate);
+      if (!sameMoves(freshChanges, changes)) {
+        throw new Error("明天的安排已变化，请重新预览。");
+      }
+      const result = await apply.mutateAsync(proposalId);
+      setOperationId(result.id);
+      setSelected([]);
+      setPreview(false);
+    } catch (cause) {
+      if (proposalId) void api.cancelAgentSchedule(proposalId).catch(() => undefined);
+      setError(cause instanceof Error ? cause.message : "顺延失败，请重新预览。");
+    }
+  }
 
   async function confirm() {
     if (!valid || busy) return;
@@ -95,7 +149,9 @@ function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; 
           <input type="number" min={1} max={365} value={offset} disabled={busy}
             onChange={(event) => setOffset(event.target.value)} className="w-20 rounded-md border border-line bg-surface px-2 py-1" />
         </label>
-        <Button size="sm" disabled={!valid || busy} onClick={() => { setError(""); setPreview(true); }}>预览顺延</Button>
+        <Button size="sm" disabled={!valid || busy} onClick={() => { setError(""); setPreview(true); }}>
+          {plannerReady ? "安排到明天" : "预览顺延"}
+        </Button>
         {itemsToMove.length > 40 && <span className="text-xs text-danger">每次最多顺延 40 个时间片段。</span>}
       </div>}
       {operationId && <div className="mt-2 flex items-center gap-2 text-sm" role="status">
@@ -108,7 +164,29 @@ function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; 
         }}>撤销顺延</Button>
       </div>}
       {!preview && error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-      <Dialog open={preview} onOpenChange={(open) => { if (!busy) setPreview(open); }} className="h-auto max-h-[75dvh] w-[min(520px,calc(100vw-32px))]">
+      {plannerReady && (
+        <TomorrowPlanner
+          open={preview}
+          targetDate={targetDate}
+          sources={sources}
+          targetBlocks={targetBlocks.data ?? []}
+          readError={targetBlocks.isError
+            ? "读取明天的安排失败，暂时无法给出方案。"
+            : todayBlocks.isError
+              ? "读取今天的安排失败，暂时无法给出方案。"
+              : ""}
+          onRetry={() => { void targetBlocks.refetch(); void todayBlocks.refetch(); }}
+          selected={selected}
+          onToggle={(instanceId) => setSelected((previous) => previous.includes(instanceId)
+            ? previous.filter((key) => key !== instanceId)
+            : [...previous, instanceId])}
+          onClose={() => setPreview(false)}
+          onConfirm={(changes, context) => void confirmTomorrow(changes, context)}
+          busy={busy}
+          error={error}
+        />
+      )}
+      {!plannerReady && <Dialog open={preview} onOpenChange={(open) => { if (!busy) setPreview(open); }} className="h-auto max-h-[75dvh] w-[min(520px,calc(100vw-32px))]">
         <header className="border-b border-line p-4">
           <DialogTitle className="font-semibold">确认顺延</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-ink-muted">
@@ -126,6 +204,7 @@ function UnfinishedArrangements({ timeline, date }: { timeline: TimelineItem[]; 
           <Button disabled={busy || !valid} onClick={() => void confirm()}>确认顺延</Button>
         </footer>
       </Dialog>
+      }
     </section>
   );
 }

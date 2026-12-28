@@ -29,7 +29,9 @@ export function installTauriMock() {
             await new Promise<void>(resolve => hold.releases.push(resolve));
         }
         const failure = global.__TIMEWEAVE_MOCK_FAILURES__?.[command];
-        if (failure?.remaining > 0) {
+        // A failure may target one argument, for example a single day, so a
+        // test can break tomorrow's read without breaking today's.
+        if (failure?.remaining > 0 && (!failure.match || failure.match(args))) {
             failure.remaining--;
             throw new Error(failure.message ?? "模拟读取失败");
         }
